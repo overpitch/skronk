@@ -411,8 +411,9 @@ async function start() {
     if (!settings.aimAssist || !me.alive) return { scale: 1, yaw: 0, pitch: 0 };
     set(assistEye, me.origin.x, me.origin.y, me.origin.z + EYE_HEIGHT);
     const targets: AssistTarget[] = [];
-    for (const p of world.players.values()) {
-      if (p === me || !p.alive || (me.team !== 0 && p.team === me.team)) continue;
+    // Enemies only (not your allies in Horde), and the monsters too.
+    for (const p of [...world.players.values(), ...world.monsters]) {
+      if (p === me || !p.alive || !world.areEnemies(me, p)) continue;
       const centre = vec3(p.origin.x, p.origin.y, p.origin.z + 4);
       if (world.collision.traceBox(assistEye, centre, zero, zero).fraction < 1) continue;
       targets.push({ centre, velocity: p.velocity });

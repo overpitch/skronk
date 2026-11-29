@@ -16,17 +16,18 @@
 import type { Vec3 } from "../math/vec3";
 
 export const AIM_ASSIST = {
+  // Tuned up after the first try with a real controller (aiming at bots was the hard part).
   /** Stick speed right on a target (1 is no slow-down). */
-  slowest: 0.4,
+  slowest: 0.3,
   /** Body half-width the zone is sized from, units, and how many times that the zone reaches. */
   bodyRadius: 18,
-  zoneScale: 2.6,
+  zoneScale: 3.4,
   /** Extra zone margin, radians (so far-off targets still get a little). */
-  margin: 0.02,
+  margin: 0.035,
   /** Fastest pull towards a target, radians per second. */
-  pullRate: 0.7,
+  pullRate: 1.2,
   /** Share of a target's sideways movement the view follows. */
-  follow: 0.45,
+  follow: 0.7,
   /** Beyond this, no assist. */
   range: 2500,
 };
