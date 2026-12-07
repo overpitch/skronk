@@ -80,6 +80,14 @@ writeMap("portal_gym", {
     { classname: "pickup_shotgun", origin: "-640 -280 17" },
     // A grenade launcher by the target wall: lob grenades over it, or through a portal.
     { classname: "pickup_grenadelauncher", origin: "100 -100 17" },
+    // Horde: monsters come from the east end, round the fling pit and off the high ledge;
+    // you start at the west end, with the chasm between.
+    { classname: "monster_spawn", origin: "950 -180 25" },
+    { classname: "monster_spawn", origin: "950 -560 25" },
+    { classname: "monster_spawn", origin: "100 -580 25" },
+    { classname: "monster_spawn", origin: "520 150 25" },
+    { classname: "monster_spawn", origin: "900 448 281" },
+    { classname: "monster_spawn", origin: "-950 -580 25" },
     { classname: "light", origin: "-640 0 420", light: "450" },
     { classname: "light", origin: "-192 100 120", light: "350", _color: "0.6 0.8 1" },
     { classname: "light", origin: "448 -100 420", light: "400" },

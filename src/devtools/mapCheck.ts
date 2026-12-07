@@ -82,6 +82,17 @@ export async function checkLevel(level: LevelData, options: CheckOptions = {}): 
         issues.push({ level: "warning", message: `From spawn ${i + 1} at ${fmt(sp.origin)} there's no way back on foot to spawn 1 (a one-way drop?).`, at: sp.origin });
       }
     });
+    // Horde: monsters have to fit where they come in, and be able to walk to the players.
+    level.monsterSpawns.forEach((sp, i) => {
+      if (collision.traceBox(sp, sp, PLAYER_MINS, PLAYER_MAXS).startSolid) {
+        issues.push({ level: "warning", message: `monster_spawn ${i + 1} at ${fmt(sp)} is inside a wall or floor: no monster can come in there. Lift it to 25 above the floor.`, at: sp });
+        return;
+      }
+      const node = nav.nearest(sp);
+      if (node < 0 || !nav.findPath(node, home)) {
+        issues.push({ level: "warning", message: `Monsters from monster_spawn ${i + 1} at ${fmt(sp)} can't walk to the players (spawn 1), so in Horde they'd be stuck there.`, at: sp });
+      }
+    });
     for (const pk of level.pickups) {
       // A walkable spot close enough to touch it from (pickups are 32-unit boxes, players 32 wide).
       const node = nav.nearest(pk.origin, 3 * 32);

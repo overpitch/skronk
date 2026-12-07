@@ -544,6 +544,30 @@
 "origin" "100 -100 17"
 }
 {
+"classname" "monster_spawn"
+"origin" "950 -180 25"
+}
+{
+"classname" "monster_spawn"
+"origin" "950 -560 25"
+}
+{
+"classname" "monster_spawn"
+"origin" "100 -580 25"
+}
+{
+"classname" "monster_spawn"
+"origin" "520 150 25"
+}
+{
+"classname" "monster_spawn"
+"origin" "900 448 281"
+}
+{
+"classname" "monster_spawn"
+"origin" "-950 -580 25"
+}
+{
 "classname" "light"
 "origin" "-640 0 420"
 "light" "450"

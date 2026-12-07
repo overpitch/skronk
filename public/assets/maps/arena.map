@@ -250,6 +250,38 @@
 "origin" "-680 300 17"
 }
 {
+"classname" "monster_spawn"
+"origin" "-720 160 25"
+}
+{
+"classname" "monster_spawn"
+"origin" "-720 -250 25"
+}
+{
+"classname" "monster_spawn"
+"origin" "720 250 25"
+}
+{
+"classname" "monster_spawn"
+"origin" "720 -160 25"
+}
+{
+"classname" "monster_spawn"
+"origin" "-450 700 153"
+}
+{
+"classname" "monster_spawn"
+"origin" "450 700 153"
+}
+{
+"classname" "monster_spawn"
+"origin" "-450 -700 153"
+}
+{
+"classname" "monster_spawn"
+"origin" "450 -700 153"
+}
+{
 "classname" "light"
 "origin" "-384 0 380"
 "light" "450"

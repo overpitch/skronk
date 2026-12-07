@@ -23,6 +23,13 @@ describe("map checker", () => {
     expect(await check()).toEqual([]);
   });
 
+  it("checks monster spawns: fine on the floor, warned about inside it", async () => {
+    const add = (t: string, origin: string) => `${t}\n{\n"classname" "monster_spawn"\n"origin" "${origin}"\n}\n`;
+    const ok = await check((t) => add(t, "0 -100 25"));
+    expect(find(ok, "warning", "monster_spawn")).toEqual([]);
+    expect(find(await check((t) => add(t, "0 -100 0")), "warning", "inside a wall or floor")).toHaveLength(1);
+  });
+
   it("finds a missing wall as a gap to the outside, and says roughly where", async () => {
     const [leak] = find(await check(withoutBrush(2)), "warning", "gap to the outside");
     expect(leak).toBeDefined();

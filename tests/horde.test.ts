@@ -308,4 +308,21 @@ describe("Horde mode", () => {
       expect(b.stun).toBeGreaterThan(0);
     });
   });
+
+  it("brings monsters in at the map's monster spawns", () => {
+    const spots = arena.monsterSpawns;
+    expect(spots.length).toBeGreaterThan(0);
+    const { world, run } = horde();
+    world.addPlayer(1);
+    // Where each monster is on the tick it first appears.
+    const firstSeen = new Map<number, { x: number; y: number; z: number }>();
+    run(HORDE.firstWaveTicks + HORDE.spawnEveryTicks * waveSize(1) + 2, () => {
+      for (const m of world.monsters) if (!firstSeen.has(m.id)) firstSeen.set(m.id, { ...m.origin });
+      return new Map();
+    });
+    expect(firstSeen.size).toBe(waveSize(1));
+    for (const at of firstSeen.values()) {
+      expect(spots.some((s) => Math.hypot(s.x - at.x, s.y - at.y) < 24 && Math.abs(s.z - at.z) < 24)).toBe(true);
+    }
+  });
 });

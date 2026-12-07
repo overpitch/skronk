@@ -4,6 +4,7 @@
 //  - health on each walkway, ammo by the east and west walls;
 //  - a railgun on the north walkway, a rocket launcher on the south one, shotguns on the floor,
 //    a grenade launcher by the west wall;
+//  - monster spawns (Horde) along the east and west walls and at the ends of both walkways;
 //  - portal walls east and west, portal faces on the walkway fronts, two portal floor pads.
 // Generated once as a starting point; it's Dave's to edit in TrenchBroom.
 import { box, N, portalOn, ramp, shell, writeMap } from "./mapgen.mjs";
@@ -65,6 +66,15 @@ writeMap("arena", {
     { classname: "pickup_shotgun", origin: "0 400 17" },
     { classname: "pickup_shotgun", origin: "0 -400 17" },
     { classname: "pickup_grenadelauncher", origin: "-680 300 17" },
+    // Horde: monsters come in round the edges, on the floor and up on the walkways.
+    { classname: "monster_spawn", origin: "-720 160 25" },
+    { classname: "monster_spawn", origin: "-720 -250 25" },
+    { classname: "monster_spawn", origin: "720 250 25" },
+    { classname: "monster_spawn", origin: "720 -160 25" },
+    { classname: "monster_spawn", origin: "-450 700 153" },
+    { classname: "monster_spawn", origin: "450 700 153" },
+    { classname: "monster_spawn", origin: "-450 -700 153" },
+    { classname: "monster_spawn", origin: "450 -700 153" },
     { classname: "light", origin: "-384 0 380", light: "450" },
     { classname: "light", origin: "384 0 380", light: "450" },
     { classname: "light", origin: "0 640 380", light: "350", _color: "1 0.85 0.6" },
