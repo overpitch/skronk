@@ -179,7 +179,7 @@ async function start() {
   renderer.loadLevel(level);
   if (nav && navDebug) renderer.setDebugLines(...navLines(nav));
   window.addEventListener("resize", () => renderer.resize());
-  // Trial: rigged player models (`?rig=robot`).
+  // Trial: rigged player models (`?rig=soldier`).
   const rigName = params.get("rig");
   if (rigName && RIGS[rigName]) {
     loadRig(RIGS[rigName], assets)

@@ -16,6 +16,7 @@ import * as THREE from "three";
 import { brighten } from "./glow";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { reach, rotateBoneWorld, type RigAsset } from "./rigs";
+import { buildArmour } from "./armour";
 import type { PlayerId } from "../sim/events";
 import { MOVE, PLAYER_MINS } from "../sim/movement";
 import type { WeaponId } from "../sim/weapons";
@@ -147,11 +148,14 @@ export class PlayerModels {
     /** Glow strips and visors drawn brighter than white, for the glow pass. */
     glowBoost = 1,
   ) {
+    this.glowBoost = 1 + (glowBoost - 1) * 0.5;
     const k = 1 + (glowBoost - 1) * 0.7;
     for (const m of [this.visorMat, this.railMat, this.goldMat, this.redGlowMat, this.violetMat, this.limeMat]) brighten(m, k);
   }
 
   private rigAsset: RigAsset | null = null;
+  /** How much brighter than white glowing armour lines are drawn. */
+  private glowBoost = 1;
 
   /** Use a rigged model for every body from now on (null: back to the built ones). */
   useRig(asset: RigAsset | null) {
@@ -497,7 +501,8 @@ export class PlayerModels {
       if (!m) {
         // Each player gets their own copy (their colour, their hit flash); Light draws them plain lit.
         m = this.detailed ? old.clone() : new THREE.MeshLambertMaterial({ color: old.color, map: old.map });
-        if (old.name === def.tint) m.color.copy(b.bodyMat.color);
+        if (def.suit !== undefined) m.color.set(def.suit).multiplyScalar(old.name.includes("Joint") ? 0.6 : 1);
+        else if (old.name === def.tint) m.color.copy(b.bodyMat.color);
         m.emissive = new THREE.Color(0xffffff);
         m.emissiveIntensity = 0;
         swapped.set(old, m);
@@ -505,6 +510,7 @@ export class PlayerModels {
       }
       mesh.material = m;
     });
+    if (def.armour) this.armour(model, b.bodyMat.color, mats);
     b.fall.add(model);
     // three drops dots from glTF node names (UpperArm.R becomes UpperArmR).
     const bone = (name: string) => {
@@ -546,6 +552,38 @@ export class PlayerModels {
     b.aim.position.z = shoulder.z;
     b.rig = rig;
     return b;
+  }
+
+  /** Pins armour plates to the model's bones (in its rest pose, before it's placed). */
+  private armour(model: THREE.Object3D, color: THREE.Color, mats: RiggedBody["mats"]) {
+    model.updateMatrixWorld(true);
+    const plate = this.detailed
+      ? new THREE.MeshStandardMaterial({ color: 0x2b3038, metalness: 0.65, roughness: 0.38, flatShading: true })
+      : new THREE.MeshLambertMaterial({ color: 0x3a4048, flatShading: true });
+    const paint = this.detailed
+      ? new THREE.MeshStandardMaterial({ color, metalness: 0.3, roughness: 0.45, flatShading: true })
+      : new THREE.MeshLambertMaterial({ color, flatShading: true });
+    const glow = new THREE.MeshBasicMaterial({ color: color.clone().lerp(new THREE.Color(0xffffff), 0.12) });
+    brighten(glow, this.glowBoost);
+    for (const m of [plate, paint]) {
+      m.emissive = new THREE.Color(0xffffff);
+      m.emissiveIntensity = 0;
+      mats.push(m);
+    }
+    const joint = (name: string) => {
+      const bone = model.getObjectByName(name);
+      if (!bone) throw new Error(`armour: no bone ${name}`);
+      return bone.getWorldPosition(new THREE.Vector3());
+    };
+    const inv = new THREE.Matrix4();
+    for (const { bone: name, mesh } of buildArmour(joint, { plate, paint, glow })) {
+      const bone = model.getObjectByName(name)!;
+      mesh.updateMatrix();
+      inv.copy(bone.matrixWorld).invert().multiply(mesh.matrix);
+      inv.decompose(mesh.position, mesh.quaternion, mesh.scale);
+      if (this.castShadows) mesh.castShadow = true;
+      bone.add(mesh);
+    }
   }
 
   private animateRig(b: Body, r: RiggedBody, dt: number) {

@@ -4,7 +4,7 @@
  * loaded, and the bone helpers that bend it to the game: the upper body turned
  * to the aim, arms reaching for the gun (two-bone IK).
  *
- * A trial for now (`?rig=robot`); the body code in players.ts uses it in place
+ * A trial for now (`?rig=soldier`); the body code in players.ts uses it in place
  * of the built-from-shapes body when one is loaded.
  */
 import * as THREE from "three";
@@ -15,8 +15,12 @@ export interface RigDef {
   file: string;
   /** Height of the body in map units once scaled (the hit box is 56). */
   height: number;
-  /** Material whose colour becomes the player's colour. */
-  tint: string;
+  /** Material whose colour becomes the player's colour (when the model itself is the look). */
+  tint?: string;
+  /** Colour for the model's own materials when it's an undersuit beneath armour. */
+  suit?: number;
+  /** Armour plates pinned to the bones (armour.ts; needs its bone names). */
+  armour?: boolean;
   bones: {
     /** Turned with the aim (a share of the pitch, and back against the legs' turn). */
     spine: string;
@@ -31,19 +35,21 @@ export interface RigDef {
 }
 
 export const RIGS: Record<string, RigDef> = {
-  robot: {
-    file: "robot.glb",
+  // Quaternius's Universal Animation Library mannequin (CC0) as a dark undersuit, under our own armour.
+  soldier: {
+    file: "soldier.glb",
     height: 54,
-    tint: "Main",
+    suit: 0x16181d,
+    armour: true,
     bones: {
-      spine: "Torso",
+      spine: "spine_02",
       head: "Head",
-      rightArm: ["UpperArm.R", "LowerArm.R", "Palm2.R"],
-      leftArm: ["UpperArm.L", "LowerArm.L", "Palm2.L"],
+      rightArm: ["upperarm_r", "lowerarm_r", "hand_r"],
+      leftArm: ["upperarm_l", "lowerarm_l", "hand_l"],
     },
-    clips: { idle: "Robot_Idle", walk: "Robot_Walking", run: "Robot_Running", jump: "Robot_Jump", death: "Robot_Death" },
-    walkSpeed: 110,
-    runSpeed: 300,
+    clips: { idle: "Idle_Loop", walk: "Walk_Loop", run: "Sprint_Loop", jump: "Jump_Loop", death: "Death01" },
+    walkSpeed: 80,
+    runSpeed: 230,
   },
 };
 
