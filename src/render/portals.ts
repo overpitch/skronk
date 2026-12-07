@@ -24,6 +24,8 @@ export interface PortalViewOptions {
   scale: number;
   /** Multisampling inside the views (0 for none). */
   samples: number;
+  /** Rims drawn this much brighter than their colour, for the glow pass. */
+  glowBoost: number;
 }
 /**
  * The cup: the view continues this far behind the surface, so when your camera's
@@ -66,6 +68,8 @@ void main() {
   // A thin wash of the portal's colour at the edge, so you can tell which end it is.
   view = mix(view, color, smoothstep(0.4, 0.5, length(c)) * 0.55);
   gl_FragColor = vec4(mix(swirl, view, viewMix), mix(opacity, 1.0, viewMix));
+  // The view was drawn into a target without tone mapping: apply it here, like the room around it.
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
@@ -331,6 +335,7 @@ export class PortalViews {
       polygonOffsetFactor: -3,
       polygonOffsetUnits: -3,
     });
+    rim.color.multiplyScalar(this.options.glowBoost);
     const fillMesh = new THREE.Mesh(this.disc, fill);
     fillMesh.scale.set(PORTAL.halfWidth, PORTAL.halfHeight, 1);
     const cupMesh = new THREE.Mesh(this.cup, fill);

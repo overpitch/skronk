@@ -178,6 +178,8 @@ async function start() {
   renderer.loadLevel(level);
   if (nav && navDebug) renderer.setDebugLines(...navLines(nav));
   window.addEventListener("resize", () => renderer.resize());
+  // Dev server only: a handle for poking at the renderer from the console (effects, looks).
+  if (import.meta.env.DEV) (window as unknown as { skronk: unknown }).skronk = { renderer };
 
   const input = new LocalInput(canvas);
   input.yaw = me.yaw;

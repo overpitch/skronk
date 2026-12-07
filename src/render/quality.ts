@@ -5,7 +5,7 @@
  * stays fair and network play keeps working.
  *
  * Every visual feature reads its numbers from the profile here, and anything
- * Full-only (shadows from the map's lights, explosion lights, smoke trails) is switched by it. New visual features add a field
+ * Full-only (shadows from the map's lights, explosion lights, smoke trails, glow) is switched by it. New visual features add a field
  * with a value for each mode.
  */
 export type QualityMode = "full" | "light";
@@ -46,6 +46,14 @@ export interface QualityProfile {
   beamGlow: boolean;
   /** Level surfaces with physically based materials: surface detail (normal maps), shine, a soft reflected surrounding. Else plain lit colour. */
   richMaterials: boolean;
+  /**
+   * Glow round bright things (shots, flashes, explosions, portal rims, glow strips):
+   * a bloom pass after the scene. 0 for none. Effects are drawn brighter than white
+   * by `glowBoost` so they glow and walls don't.
+   */
+  glow: number;
+  /** How much brighter than white effects are drawn (1 = plain). Only worth more than 1 with glow. */
+  glowBoost: number;
 }
 
 export const QUALITY: Record<QualityMode, QualityProfile> = {
@@ -67,6 +75,8 @@ export const QUALITY: Record<QualityMode, QualityProfile> = {
     smokeTrails: true,
     beamGlow: true,
     richMaterials: true,
+    glow: 0.7,
+    glowBoost: 3,
   },
   light: {
     mode: "light",
@@ -86,6 +96,8 @@ export const QUALITY: Record<QualityMode, QualityProfile> = {
     smokeTrails: false,
     beamGlow: false,
     richMaterials: false,
+    glow: 0,
+    glowBoost: 1,
   },
 };
 

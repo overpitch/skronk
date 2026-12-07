@@ -13,6 +13,7 @@
  * (24 above the feet), like the sim.
  */
 import * as THREE from "three";
+import { brighten } from "./glow";
 import type { PlayerId } from "../sim/events";
 import { MOVE, PLAYER_MINS } from "../sim/movement";
 import type { WeaponId } from "../sim/weapons";
@@ -117,7 +118,12 @@ export class PlayerModels {
     private castShadows = false,
     /** Weapons with glow strips and trim. */
     private detailedWeapons = false,
-  ) {}
+    /** Glow strips and visors drawn brighter than white, for the glow pass. */
+    glowBoost = 1,
+  ) {
+    const k = 1 + (glowBoost - 1) * 0.7;
+    for (const m of [this.visorMat, this.railMat, this.goldMat, this.redGlowMat, this.violetMat, this.limeMat]) brighten(m, k);
+  }
 
   /** Make sure a body exists for each id in `ids`, and remove the rest. */
   sync(ids: Iterable<PlayerId>, teamOf: (id: PlayerId) => number) {

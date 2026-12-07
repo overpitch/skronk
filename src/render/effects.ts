@@ -4,6 +4,7 @@
  * muzzle flash light. Everything is pooled so firing doesn't allocate per shot.
  */
 import * as THREE from "three";
+import { brighten } from "./glow";
 
 const MAX_TRACERS = 64;
 const TRACER_LENGTH = 70;
@@ -25,6 +26,10 @@ const MAX_SPITS = 24;
 const MAX_DISCS = 16;
 const MAX_ORBS = 8;
 const BLAST_SECONDS = 0.4;
+const MAX_FLASHES = 24;
+/** Smoke left by an explosion (Full): puffs, how long they hang. */
+const BLAST_SMOKE_PUFFS = 7;
+const BLAST_SMOKE_SECONDS = 1.8;
 
 /** What the effects can do; the quality mode switches the costly parts. */
 export interface EffectsOptions {
@@ -32,6 +37,8 @@ export interface EffectsOptions {
   explosionLights: number;
   smokeTrails: boolean;
   beamGlow: boolean;
+  /** Effects drawn this much brighter than white, for the glow pass (1 = plain). */
+  glowBoost: number;
 }
 
 /** Soft round glow/scorch sprites drawn on a canvas, so there are no image assets. */
@@ -75,7 +82,7 @@ export class Effects {
   /** Rockets in flight: a glowing head and a flame behind it. */
   private rockets: { glow: THREE.Sprite; flame: THREE.Mesh }[] = [];
   /** Smoke left behind rockets (Full quality). */
-  private smoke: { sprite: THREE.Sprite; life: number; grow: number }[] = [];
+  private smoke: { sprite: THREE.Sprite; life: number; grow: number; seconds: number; size: number; rise: number; opacity: number }[] = [];
   private smokeCursor = 0;
   /** Where each rocket last dropped smoke, by projectile id. */
   private smokeFrom = new Map<number, THREE.Vector3>();
@@ -90,6 +97,9 @@ export class Effects {
   private blasts: { sprite: THREE.Sprite; life: number; size: number }[] = [];
   private blastCursor = 0;
   private blastLights: { light: THREE.PointLight; life: number }[] = [];
+  /** Brief bright flashes: the white-hot core of an explosion, a shot hitting a wall. */
+  private flashes: { sprite: THREE.Sprite; life: number; seconds: number; size: number }[] = [];
+  private flashCursor = 0;
   private blastLightCursor = 0;
 
   private tmpDir = new THREE.Vector3();
@@ -98,7 +108,7 @@ export class Effects {
 
   constructor(
     scene: THREE.Scene,
-    private options: EffectsOptions = { explosionLights: 0, smokeTrails: false, beamGlow: false },
+    private options: EffectsOptions = { explosionLights: 0, smokeTrails: false, beamGlow: false, glowBoost: 1 },
   ) {
     scene.add(this.muzzleLight);
 
@@ -176,7 +186,7 @@ export class Effects {
         const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, depthWrite: false, transparent: true }));
         sprite.visible = false;
         scene.add(sprite);
-        this.smoke.push({ sprite, life: 0, grow: 1 });
+        this.smoke.push({ sprite, life: 0, grow: 1, seconds: SMOKE_SECONDS, size: 22, rise: 12, opacity: 1 });
       }
     }
     const ballGeo = new THREE.SphereGeometry(3.2, 10, 8);
@@ -219,13 +229,38 @@ export class Effects {
       scene.add(o);
       this.orbs.push(o);
     }
-    const fireTex = radialTexture("rgba(255,245,210,1)", "rgba(255,90,20,0)");
+    // Orange fire round the white-hot core flash (the core is a separate flash).
+    const fireTex = radialTexture("rgba(255,190,110,1)", "rgba(255,80,15,0)");
     for (let i = 0; i < MAX_BLASTS; i++) {
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: fireTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
       sprite.visible = false;
       scene.add(sprite);
       this.blasts.push({ sprite, life: 0, size: 1 });
     }
+    const flashTex = radialTexture("rgba(255,255,240,1)", "rgba(255,200,120,0)");
+    for (let i = 0; i < MAX_FLASHES; i++) {
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      sprite.visible = false;
+      sprite.frustumCulled = false;
+      scene.add(sprite);
+      this.flashes.push({ sprite, life: 0, seconds: 1, size: 1 });
+    }
+    // Everything that gives off light is drawn brighter than white, so the glow pass picks it out.
+    const boost = options.glowBoost;
+    brighten(tracerMat, boost);
+    brighten(flameMat, boost);
+    brighten(sparks.material, boost);
+    brighten(discMat, 1 + (boost - 1) * 0.4);
+    for (const s of [
+      ...this.rockets.map((r) => r.glow),
+      ...this.grenades.map((g) => g.blink),
+      ...this.spits,
+      ...this.orbs,
+      ...this.flashes.map((f) => f.sprite),
+    ])
+      brighten(s.material, boost);
+    // The fireball a little less, so it stays orange rather than burning out to white.
+    for (const b of this.blasts) brighten(b.sprite.material, 1 + (boost - 1) * 0.6);
     for (let i = 0; i < options.explosionLights; i++) {
       const light = new THREE.PointLight(0xffa050, 0, 600, 1.5);
       scene.add(light);
@@ -243,6 +278,15 @@ export class Effects {
     b.life = BLAST_SECONDS;
     b.sprite.visible = true;
     this.burst(pos, Effects.Z, 46, [1, 0.6, 0.25], 520);
+    // A white-hot core for an instant, slower embers, and (Full) smoke that hangs after.
+    this.flash(pos, radius * 0.9, 0.12);
+    this.burst(pos, Effects.Z, 14, [1, 0.45, 0.12], 260, 0.6, 1.1);
+    if (this.smoke.length) {
+      for (let n = 0; n < BLAST_SMOKE_PUFFS; n++) {
+        const at = this.tmpDir.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() * 0.6).multiplyScalar(radius * 0.5).add(pos);
+        this.puff(at, { seconds: BLAST_SMOKE_SECONDS * (0.7 + Math.random() * 0.5), size: radius * 1.4, rise: 30, opacity: 1, shade: 0.35 });
+      }
+    }
     if (this.blastLights.length) {
       const l = this.blastLights[this.blastLightCursor];
       this.blastLightCursor = (this.blastLightCursor + 1) % this.blastLights.length;
@@ -268,6 +312,8 @@ export class Effects {
   /** Sparks plus a scorch mark on the wall. */
   wallImpact(pos: THREE.Vector3, normal: THREE.Vector3) {
     this.burst(pos, normal, 9, [1, 0.75, 0.4], 220);
+    this.flash(this.tmpDir.copy(pos).addScaledVector(normal, 1.5), 9, 0.06);
+    if (this.smoke.length) this.puff(this.tmpDir.copy(pos).addScaledVector(normal, 4), { seconds: 0.5, size: 12, rise: 8, opacity: 0.5, shade: 0.8 });
     const d = this.decals[this.decalCursor];
     this.decalCursor = (this.decalCursor + 1) % MAX_DECALS;
     d.position.copy(pos).addScaledVector(normal, 0.2);
@@ -275,6 +321,17 @@ export class Effects {
     d.rotateZ(Math.random() * Math.PI * 2);
     d.scale.setScalar(0.8 + Math.random() * 0.5);
     d.visible = true;
+  }
+
+  /** A brief bright flash: grows a little and fades over `seconds`. */
+  flash(pos: THREE.Vector3, size: number, seconds: number) {
+    const f = this.flashes[this.flashCursor];
+    this.flashCursor = (this.flashCursor + 1) % MAX_FLASHES;
+    f.sprite.position.copy(pos);
+    f.sprite.material.rotation = Math.random() * Math.PI * 2;
+    f.size = size;
+    f.life = f.seconds = seconds;
+    f.sprite.visible = true;
   }
 
   /** Brighter, redder burst where a shot lands on a player. */
@@ -294,7 +351,7 @@ export class Effects {
     b.mesh.quaternion.setFromUnitVectors(Effects.X, this.tmpDir);
     b.mesh.scale.set(len, width, width);
     b.mesh.position.copy(from).lerp(to, 0.5);
-    b.mat.color.set(color);
+    b.mat.color.set(color).multiplyScalar(this.options.glowBoost);
     b.mat.opacity = opacity;
     b.opacity = opacity;
     b.seconds = seconds;
@@ -308,7 +365,7 @@ export class Effects {
     this.burst(pos, normal, count, [c.r, c.g, c.b], 240);
   }
 
-  private burst(pos: THREE.Vector3, normal: THREE.Vector3, count: number, color: [number, number, number], speed: number) {
+  private burst(pos: THREE.Vector3, normal: THREE.Vector3, count: number, color: [number, number, number], speed: number, minLife = 0.2, maxLife = 0.45) {
     for (let n = 0; n < count; n++) {
       const i = this.sparkCursor;
       this.sparkCursor = (this.sparkCursor + 1) % MAX_SPARKS;
@@ -319,7 +376,7 @@ export class Effects {
       this.sparkPos.set([pos.x, pos.y, pos.z], i * 3);
       this.sparkVel.set([vx, vy, vz], i * 3);
       this.sparkBase.set(color, i * 3);
-      this.sparkLife[i] = this.sparkMaxLife[i] = 0.2 + Math.random() * 0.25;
+      this.sparkLife[i] = this.sparkMaxLife[i] = minLife + Math.random() * (maxLife - minLife);
     }
   }
 
@@ -386,6 +443,14 @@ export class Effects {
       b.sprite.scale.setScalar(b.size * (0.35 + 0.65 * Math.sqrt(t)));
       b.sprite.material.opacity = 1 - t;
       if (b.life <= 0) b.sprite.visible = false;
+    }
+    for (const f of this.flashes) {
+      if (f.life <= 0) continue;
+      f.life -= dt;
+      const t = 1 - Math.max(0, f.life) / f.seconds;
+      f.sprite.scale.setScalar(f.size * (0.6 + 0.4 * t));
+      f.sprite.material.opacity = 1 - t * t;
+      if (f.life <= 0) f.sprite.visible = false;
     }
     for (const l of this.blastLights) {
       l.life = Math.max(0, l.life - dt);
@@ -457,20 +522,25 @@ export class Effects {
     for (const p of this.smoke) {
       if (p.life <= 0) continue;
       p.life -= dt;
-      const t = 1 - Math.max(0, p.life) / SMOKE_SECONDS;
-      p.sprite.scale.setScalar(6 + 22 * t * p.grow);
-      p.sprite.material.opacity = 1 - t;
-      p.sprite.position.z += 12 * dt;
+      const t = 1 - Math.max(0, p.life) / p.seconds;
+      p.sprite.scale.setScalar(6 + p.size * t * p.grow);
+      p.sprite.material.opacity = (1 - t) * p.opacity;
+      p.sprite.position.z += p.rise * dt;
       if (p.life <= 0) p.sprite.visible = false;
     }
   }
 
-  private puff(at: THREE.Vector3) {
+  private puff(at: THREE.Vector3, look: { seconds: number; size: number; rise: number; opacity: number; shade?: number } = { seconds: SMOKE_SECONDS, size: 22, rise: 12, opacity: 1 }) {
     const p = this.smoke[this.smokeCursor];
     this.smokeCursor = (this.smokeCursor + 1) % this.smoke.length;
     p.sprite.position.copy(at);
     p.sprite.material.rotation = Math.random() * Math.PI * 2;
-    p.life = SMOKE_SECONDS;
+    p.life = p.seconds = look.seconds;
+    p.size = look.size;
+    p.rise = look.rise;
+    p.opacity = look.opacity;
+    // Darker for an explosion's smoke, plain grey for a rocket's trail.
+    p.sprite.material.color.setScalar(look.shade ?? 1);
     p.grow = 0.7 + Math.random() * 0.6;
     p.sprite.visible = true;
   }

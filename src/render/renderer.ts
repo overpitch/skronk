@@ -19,6 +19,10 @@ import { ViewModel } from "./viewmodel";
 import { visibleSurfaces } from "../level/visibleSurfaces";
 import { surfaceLook } from "./materials";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { MonsterModels } from "./monsters";
 import { isMonsterId } from "../sim/monsters";
 import { WEAPONS, type WeaponId } from "../sim/weapons";
@@ -72,6 +76,10 @@ const FOG_NEAR = 1500;
 const FOG_FAR = 7000;
 /** How much the soft reflected surrounding (Full) shows on surfaces. */
 const ENVIRONMENT = 0.25;
+/** Glow (Full): only what's brighter than this glows (effects are drawn brighter than white; lit walls aren't). */
+const GLOW_THRESHOLD = 1.5;
+/** How far the glow spreads (0..1). */
+const GLOW_RADIUS = 0.45;
 
 export interface RenderFrame {
   world: World;
@@ -110,6 +118,8 @@ export class GameRenderer {
   /** Current speed FOV kick in degrees, eased. */
   private fovKick = 0;
   private debugLines: THREE.LineSegments | null = null;
+  /** Full quality: scene and gun drawn into a bright-range buffer, glow added, then tone mapped to the screen. */
+  private composer: EffectComposer | null = null;
   private forward = new THREE.Vector3();
   private right = new THREE.Vector3();
   private up = new THREE.Vector3();
@@ -148,14 +158,28 @@ export class GameRenderer {
       pmrem.dispose();
     }
     this.effects = new Effects(this.scene, quality);
-    this.players = new PlayerModels(this.scene, quality.detailedBodies, quality.shadows, quality.detailedWeapons);
-    this.viewModel = new ViewModel(quality.detailedWeapons);
-    this.monsters = new MonsterModels(this.scene, quality.detailedBodies, quality.shadows);
+    this.players = new PlayerModels(this.scene, quality.detailedBodies, quality.shadows, quality.detailedWeapons, quality.glowBoost);
+    this.viewModel = new ViewModel(quality.detailedWeapons, quality.glowBoost);
+    this.monsters = new MonsterModels(this.scene, quality.detailedBodies, quality.shadows, quality.glowBoost);
     this.portals = new PortalViews(this.scene, {
       maxViews: quality.maxPortalViews,
       scale: quality.portalViewScale,
       samples: quality.portalSamples,
+      glowBoost: quality.glowBoost,
     });
+    if (quality.glow > 0) {
+      // Half-float so brighter-than-white survives until the glow pass; smoothed edges here, as the screen's own don't apply.
+      const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: quality.antialias ? 4 : 0 });
+      const composer = new EffectComposer(this.renderer, target);
+      composer.addPass(new RenderPass(this.scene, this.camera));
+      const gun = new RenderPass(this.viewModel.scene, this.viewModel.camera);
+      gun.clear = false;
+      gun.clearDepth = true;
+      composer.addPass(gun);
+      composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), quality.glow, GLOW_RADIUS, GLOW_THRESHOLD));
+      composer.addPass(new OutputPass());
+      this.composer = composer;
+    }
     this.resize();
   }
 
@@ -258,6 +282,10 @@ export class GameRenderer {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
+    if (this.composer) {
+      this.composer.setPixelRatio(this.renderer.getPixelRatio());
+      this.composer.setSize(w, h);
+    }
     this.camera.aspect = w / h;
     this.applyFov();
     this.viewModel.setAspect(this.camera.aspect);
@@ -370,6 +398,10 @@ export class GameRenderer {
 
     if (this.quality.shadows) this.renderer.shadowMap.needsUpdate = true;
     this.portals.renderViews(this.renderer, this.camera, world.portals, (p) => world.linkedPortal(p));
+    if (this.composer) {
+      this.composer.render(dt);
+      return;
+    }
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
     this.renderer.clearDepth();

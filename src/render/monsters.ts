@@ -14,6 +14,7 @@
  * limbs and a ragged shirt in Full, plain blocks in Light.
  */
 import * as THREE from "three";
+import { brighten } from "./glow";
 import { MOVE, PLAYER_MINS } from "../sim/movement";
 import { CORPSE_TICKS, MONSTERS, type MonsterKind, type MonsterState } from "../sim/monsters";
 import { TICK_RATE } from "../sim/tick";
@@ -61,7 +62,11 @@ export class MonsterModels {
     private scene: THREE.Scene,
     private detailed: boolean,
     private castShadows: boolean,
-  ) {}
+    /** Eyes drawn brighter than white, for the glow pass. */
+    glowBoost = 1,
+  ) {
+    brighten(this.eyes, 1 + (glowBoost - 1) * 0.5);
+  }
 
   /** Places every monster for this frame (interpolated between ticks) and animates it. */
   update(monsters: readonly MonsterState[], alpha: number, tick: number, dt: number) {

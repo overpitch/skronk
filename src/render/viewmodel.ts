@@ -7,6 +7,7 @@
  * detailed models (Full quality) add glow strips, coils and trim.
  */
 import * as THREE from "three";
+import { brighten, brightenGlowParts } from "./glow";
 import { SWITCH_TICKS, type WeaponId } from "../sim/weapons";
 import { TICK_DT } from "../sim/tick";
 
@@ -45,7 +46,7 @@ export class ViewModel {
   private swap = 0;
   private jab = 0;
 
-  constructor(detailed = true) {
+  constructor(detailed = true, glowBoost = 1) {
     const metal = new THREE.MeshLambertMaterial({ color: 0x40454f });
     const dark = new THREE.MeshLambertMaterial({ color: 0x23262c });
     const wood = new THREE.MeshLambertMaterial({ color: 0x6b4a2f });
@@ -221,7 +222,10 @@ export class ViewModel {
       new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
     );
     this.flash.visible = false;
+    brighten(this.flash.material, glowBoost);
     this.holder.add(this.flash);
+    // Glow strips, lenses and the like glow a little.
+    brightenGlowParts(this.holder, 1 + (glowBoost - 1) * 0.7);
 
     this.holder.position.copy(REST);
     this.holder.scale.setScalar(0.8);
