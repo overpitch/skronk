@@ -115,6 +115,8 @@ export class Hud {
       if (e.type === "kill" && e.attacker === me.id && e.victim !== me.id) {
         this.showMarker(KILL_MARKER_SECONDS, true);
         if (!isMonsterId(e.victim)) this.say(`Fragged ${this.nameOf(e.victim)}`, 1.6);
+        // A monster you killed with no weapon: it fell out of your portal.
+        else if (e.weapon === null) this.say("Portal kill!", 1.4);
       }
       if (e.type === "suddenDeath") this.say("Sudden death: the next frag wins", 3);
       if (e.type === "matchStart") this.say("Fight!", 1.2);

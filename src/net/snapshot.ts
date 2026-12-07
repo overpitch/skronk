@@ -139,6 +139,9 @@ export function applySnapshot(world: World, snap: WorldSnapshot) {
       chargeYaw: s.chargeYaw ?? 0,
       chargeCooldown: s.chargeCooldown ?? 0,
       stun: s.stun ?? 0,
+      fallSpeed: 0,
+      portalBy: -1,
+      portalTick: 0,
       team: -1,
       protectedUntil: 0,
     });

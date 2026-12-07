@@ -325,4 +325,53 @@ describe("Horde mode", () => {
       expect(spots.some((s) => Math.hypot(s.x - at.x, s.y - at.y) < 24 && Math.abs(s.z - at.z) < 24)).toBe(true);
     }
   });
+
+  describe("falls (portal traps)", () => {
+    /** A shambler dropped from `height` above Arena's floor, with no wave running. */
+    function drop(height: number, portalBy = -1) {
+      const { world, run } = horde();
+      const me = world.addPlayer(1);
+      place(me, -600, -500);
+      world.match.horde!.nextWaveTick = Infinity;
+      const m = (world as unknown as { spawnMonster(k: string): MonsterState }).spawnMonster("shambler");
+      place(m, 200, 130);
+      m.origin.z = m.prevOrigin.z = 24.5 + height;
+      m.onGround = false;
+      if (portalBy >= 0) {
+        m.portalBy = portalBy;
+        m.portalTick = world.tick;
+      }
+      const events = run(3 * 60, () => {
+        me.health = 100;
+        return new Map();
+      });
+      return { world, me, m, events };
+    }
+
+    it("a plain drop like the chasm's doesn't hurt", () => {
+      const { m } = drop(256);
+      expect(m.health).toBe(MONSTERS.shambler.health);
+    });
+
+    it("a long drop, like out of a portal high on a wall, kills a shambler", () => {
+      const { m } = drop(370);
+      expect(m.alive).toBe(false);
+    });
+
+    it("counts as the kill of whoever's portal it came out of", () => {
+      const { me, m, events } = drop(370, 1);
+      expect(events).toContainEqual({ type: "kill", attacker: 1, victim: m.id, weapon: null });
+      expect(me.frags).toBe(1);
+    });
+
+    it("never hurts players", () => {
+      const world = new World(arena, HORDE_RULES);
+      const me = world.addPlayer(1);
+      place(me, 200, 130);
+      me.origin.z = me.prevOrigin.z = 24.5 + 380;
+      me.protectedUntil = 0;
+      for (let t = 0; t < 120; t++) world.step(new Map());
+      expect(me.health).toBe(100);
+    });
+  });
 });

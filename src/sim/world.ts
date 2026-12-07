@@ -9,7 +9,7 @@ import { emptyCommand, type PlayerCommand } from "./command";
 import type { PlayerId, SimEvent } from "./events";
 import { EYE_HEIGHT, MOVE, PLAYER_MAXS, PLAYER_MINS, playerMove, type MoveState } from "./movement";
 import { bruteShare, decideWinner, FREE_PLAY, HORDE, newMatch, runnerShare, spitterShare, SPAWN_PROTECTION_TICKS, SPAWN_RAISE_TICKS, waveSize, type MatchRules, type MatchState } from "./match";
-import { CORPSE_TICKS, isMonsterId, MONSTER_ID_BASE, MONSTERS, type MonsterCommand, type MonsterKind, type MonsterState } from "./monsters";
+import { CORPSE_TICKS, FALL_DAMAGE_PER_SPEED, FALL_HURT_SPEED, isMonsterId, MONSTER_ID_BASE, MONSTERS, PORTAL_CREDIT_TICKS, type MonsterCommand, type MonsterKind, type MonsterState } from "./monsters";
 import { applyPickup, createPickups, PICKUP_HALF_SIZE, type PickupState } from "./pickups";
 import {
   buildPassage,
@@ -328,10 +328,27 @@ export class World {
         move.sprint = spec.speed > MOVE.maxSpeed;
         move.jump = cmd.jump;
       }
-      this.movePlayer(m as unknown as PlayerState, move);
+      if (this.movePlayer(m as unknown as PlayerState, move)) {
+        // Out of someone's portal: if this ends in a fatal fall, it's theirs.
+        const from = this.portals.find((p) => p.id === this.lastTeleport?.from);
+        const owner = from ? Number(/^player:(\d+)$/.exec(from.owner)?.[1] ?? NaN) : NaN;
+        if (Number.isFinite(owner)) {
+          m.portalBy = owner;
+          m.portalTick = this.tick;
+        }
+      }
       if (m.origin.z < killZ) {
         this.killMonster(m, null, null);
         continue;
+      }
+      // Landing hard hurts monsters (the landing itself stops the fall, so it's the fastest it fell before that).
+      const falling = m.fallSpeed;
+      m.fallSpeed = m.onGround ? 0 : Math.max(m.fallSpeed, -m.velocity.z);
+      if (m.onGround && falling > FALL_HURT_SPEED) {
+        const credit = m.portalBy >= 0 && this.tick - m.portalTick < PORTAL_CREDIT_TICKS && this.players.has(m.portalBy) ? m.portalBy : m.id;
+        const amount = Math.round((falling - FALL_HURT_SPEED) * FALL_DAMAGE_PER_SPEED);
+        this.damage(m, credit, amount, clone(m.origin), vec3(), null, -1, vec3(0, 0, 1));
+        if (!m.alive) continue;
       }
       if (m.charge > 0) this.chargeContact(m);
       if (m.attackCooldown > 0) m.attackCooldown--;
@@ -535,6 +552,9 @@ export class World {
       chargeYaw: 0,
       chargeCooldown: 0,
       stun: 0,
+      fallSpeed: 0,
+      portalBy: -1,
+      portalTick: 0,
       team: -1,
       protectedUntil: 0,
     };

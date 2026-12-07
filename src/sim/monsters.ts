@@ -122,6 +122,18 @@ export const MONSTERS: Record<MonsterKind, MonsterSpec> = {
 /** Monster ids start here, so they never clash with player ids (events name either). */
 export const MONSTER_ID_BASE = 100000;
 export const isMonsterId = (id: number) => id >= MONSTER_ID_BASE;
+/**
+ * Monsters (never players: portal play needs long falls) are hurt by landing hard:
+ * falling faster than this, they take FALL_DAMAGE_PER_SPEED for each unit per second
+ * over it. A plain 256 drop (Portal Gym's chasm) is about 640: nothing. A drop of 370
+ * (a portal high on Arena's wall) is about 770: a shambler, runner or spitter dies, and
+ * higher still (Portal Gym's 512 walls) hurts even a brute badly.
+ */
+export const FALL_HURT_SPEED = 650;
+export const FALL_DAMAGE_PER_SPEED = 0.8;
+/** A monster that dies falling this soon after coming out of someone's portal is their kill. */
+export const PORTAL_CREDIT_TICKS = secondsToTicks(4);
+
 /** A dead monster lies there this long before it's gone. */
 export const CORPSE_TICKS = secondsToTicks(3);
 
@@ -146,6 +158,11 @@ export interface MonsterState extends MoveState {
   chargeCooldown: number;
   /** Ticks it's stunned (a brute that charged into a wall). */
   stun: number;
+  /** Fastest it's been falling since it left the ground (for landing hard). */
+  fallSpeed: number;
+  /** The player whose portal it last came out of (-1: none), and when. */
+  portalBy: number;
+  portalTick: number;
   /** Always an enemy to every player; never under spawn protection. Here so code about "someone to fight" reads it like a player's. */
   team: -1;
   protectedUntil: 0;
