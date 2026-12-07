@@ -38,6 +38,31 @@
     amount(integer) : "Ammo it comes with" : 10
 ]
 
+@PointClass size(-16 -16 -16, 16 16 16) color(168 168 160) = pickup_nailgun : "Nailgun"
+[
+    amount(integer) : "Ammo it comes with" : 40
+]
+
+@PointClass size(-16 -16 -16, 16 16 16) color(224 192 64) = pickup_chaingun : "Chaingun"
+[
+    amount(integer) : "Ammo it comes with" : 100
+]
+
+@PointClass size(-16 -16 -16, 16 16 16) color(255 64 64) = pickup_laser : "Laser"
+[
+    amount(integer) : "Ammo it comes with" : 60
+]
+
+@PointClass size(-16 -16 -16, 16 16 16) color(96 208 208) = pickup_ricochet : "Ricochet (bouncing discs)"
+[
+    amount(integer) : "Ammo it comes with" : 15
+]
+
+@PointClass size(-16 -16 -16, 16 16 16) color(176 96 255) = pickup_swapper : "Swapper (trade places with whoever it hits)"
+[
+    amount(integer) : "Ammo it comes with" : 5
+]
+
 @PointClass size(-16 -16 -16, 16 16 16) color(111 191 74) = pickup_grenadelauncher : "Grenade launcher"
 [
     amount(integer) : "Ammo it comes with" : 10

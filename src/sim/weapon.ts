@@ -31,6 +31,8 @@ export interface Projectile {
   weapon: ShotKind;
   /** Grenades: the tick it goes off by itself. */
   fuse?: number;
+  /** Ricochet discs: walls bounced off so far. */
+  bounces?: number;
 }
 
 /** Unit vector for yaw (0 = +X, counter-clockwise) and pitch (positive = up). */

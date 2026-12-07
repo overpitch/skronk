@@ -16,7 +16,9 @@ export type SimEvent =
   | { type: "weaponSwitch"; player: PlayerId; weapon: WeaponId }
   /** An instant shot's path (railgun), from the eye, in pieces where it went through portals. */
   | { type: "trail"; player: PlayerId; weapon: WeaponId; segments: [Vec3, Vec3][] }
-  /** A grenade bounced off a wall or floor. */
+  /** The Swapper's orb hit someone: `a` (who fired it) and `b` traded places. */
+  | { type: "swap"; a: PlayerId; b: PlayerId; aPos: Vec3; bPos: Vec3 }
+  /** A grenade or Ricochet disc bounced off a wall or floor. */
   | { type: "bounce"; projectile: number; pos: Vec3 }
   /** A rocket or grenade went off. */
   | { type: "explosion"; owner: PlayerId; weapon: WeaponId; pos: Vec3; radius: number }

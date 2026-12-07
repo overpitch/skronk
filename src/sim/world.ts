@@ -434,6 +434,20 @@ export class World {
     }
   }
 
+  /** The Swapper: whoever fired it and whoever it hit trade places, each keeping its own speed. */
+  private swapPlaces(ownerId: PlayerId, other: Hittable) {
+    const owner = this.players.get(ownerId);
+    if (!owner || !owner.alive || !other.alive || owner === other) return;
+    const a = clone(owner.origin);
+    const b = clone(other.origin);
+    copy(owner.origin, b);
+    copy(owner.prevOrigin, b);
+    copy(other.origin, a);
+    copy(other.prevOrigin, a);
+    owner.onGround = other.onGround = false;
+    this.events.push({ type: "swap", a: owner.id, b: other.id, aPos: a, bPos: b });
+  }
+
   /** A spitter's spit leaving its mouth, along where it's aiming. */
   private spit(m: MonsterState) {
     const dir = viewDirection(m.yaw, m.pitch, vec3());
@@ -636,6 +650,13 @@ export class World {
   }
 
   private launch(p: PlayerState, spec: WeaponSpec, eye: Vec3, dir: Vec3): number {
+    if (spec.spread > 0) {
+      // A little spread (the nailgun): somewhere inside it, varying shot to shot.
+      const [r, u] = pelletOffsets(spec, (hash3(this.tick, p.id, 11) % 6283) / 1000)[0];
+      const right = vec3(Math.sin(p.yaw), -Math.cos(p.yaw), 0);
+      const up = cross(right, dir);
+      dir = normalize(vec3(dir.x + right.x * r + up.x * u, dir.y + right.y * r + up.y * u, dir.z + right.z * r + up.z * u));
+    }
     const projectile: Projectile = {
       id: this.nextProjectileId++,
       owner: p.id,
@@ -975,6 +996,21 @@ export class World {
         }
         if (s.kind === "wall" && spec.bounce > 0) {
           this.bounce(pr, spec, s.pos, s.normal);
+          break;
+        }
+        if (s.kind === "wall" && (pr.bounces ?? 0) < spec.ricochets) {
+          // A Ricochet disc: off the wall at full speed, and from now on it can hit whoever threw it.
+          copy(pr.origin, addScaled(s.pos, s.normal, 0.5));
+          const into = dot(pr.velocity, s.normal);
+          if (into < 0) addScaled(pr.velocity, s.normal, -2 * into, pr.velocity);
+          pr.bounces = (pr.bounces ?? 0) + 1;
+          pr.hops = Math.max(pr.hops, 1);
+          this.events.push({ type: "bounce", projectile: pr.id, pos: clone(pr.origin) });
+          break;
+        }
+        if (s.kind === "player" && spec.swaps) {
+          gone = true;
+          this.swapPlaces(pr.owner, s.victim);
           break;
         }
         gone = true;

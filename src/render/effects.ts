@@ -22,6 +22,8 @@ const SMOKE_SPACING = 18;
 const MAX_BLASTS = 8;
 const MAX_GRENADES = 24;
 const MAX_SPITS = 24;
+const MAX_DISCS = 16;
+const MAX_ORBS = 8;
 const BLAST_SECONDS = 0.4;
 
 /** What the effects can do; the quality mode switches the costly parts. */
@@ -81,6 +83,9 @@ export class Effects {
   private grenades: { ball: THREE.Mesh; blink: THREE.Sprite }[] = [];
   /** Spitters' spit: a glowing green blob. */
   private spits: THREE.Sprite[] = [];
+  /** Ricochet discs (spinning) and the Swapper's orb. */
+  private discs: THREE.Mesh[] = [];
+  private orbs: THREE.Sprite[] = [];
   /** Fireballs. */
   private blasts: { sprite: THREE.Sprite; life: number; size: number }[] = [];
   private blastCursor = 0;
@@ -195,6 +200,25 @@ export class Effects {
       scene.add(sprite);
       this.spits.push(sprite);
     }
+    const discGeo = new THREE.CylinderGeometry(4, 4, 0.6, 18);
+    const discMat = new THREE.MeshBasicMaterial({ color: 0x9ff0f0 });
+    for (let i = 0; i < MAX_DISCS; i++) {
+      const d = new THREE.Mesh(discGeo, discMat);
+      d.rotation.x = Math.PI / 2; // flat, in the Z-up world
+      d.visible = false;
+      d.frustumCulled = false;
+      scene.add(d);
+      this.discs.push(d);
+    }
+    const orbTex = radialTexture("rgba(240,210,255,1)", "rgba(150,60,255,0)");
+    for (let i = 0; i < MAX_ORBS; i++) {
+      const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: orbTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      o.scale.setScalar(16);
+      o.visible = false;
+      o.frustumCulled = false;
+      scene.add(o);
+      this.orbs.push(o);
+    }
     const fireTex = radialTexture("rgba(255,245,210,1)", "rgba(255,90,20,0)");
     for (let i = 0; i < MAX_BLASTS; i++) {
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: fireTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
@@ -229,10 +253,10 @@ export class Effects {
   }
 
   /** A railgun trail: a bright core along each piece of the path that fades slowly, with a soft glow round it in Full. */
-  trail(segments: readonly [THREE.Vector3, THREE.Vector3][], color: THREE.ColorRepresentation) {
+  trail(segments: readonly [THREE.Vector3, THREE.Vector3][], color: THREE.ColorRepresentation, seconds = 0.7, width = 1.1, glow = true) {
     for (const [from, to] of segments) {
-      this.beam(from, to, color, 0.7, 1.1, 1);
-      if (this.options.beamGlow) this.beam(from, to, color, 0.5, 5, 0.25);
+      this.beam(from, to, color, seconds, width, 1);
+      if (glow && this.options.beamGlow) this.beam(from, to, color, seconds * 0.7, width * 4.5, 0.25);
     }
   }
 
@@ -311,7 +335,23 @@ export class Effects {
     rockets: { id: number; head: THREE.Vector3; dir: THREE.Vector3; travelled: number }[] = [],
     grenades: { pos: THREE.Vector3; fuseLeft: number }[] = [],
     spits: THREE.Vector3[] = [],
+    discs: THREE.Vector3[] = [],
+    orbs: THREE.Vector3[] = [],
   ) {
+    for (let i = 0; i < MAX_DISCS; i++) {
+      const d = this.discs[i];
+      d.visible = !!discs[i];
+      if (!discs[i]) continue;
+      d.position.copy(discs[i]);
+      d.rotation.y += dt * 30;
+    }
+    for (let i = 0; i < MAX_ORBS; i++) {
+      const o = this.orbs[i];
+      o.visible = !!orbs[i];
+      if (!orbs[i]) continue;
+      o.position.copy(orbs[i]);
+      o.material.rotation += dt * 4;
+    }
     for (let i = 0; i < MAX_SPITS; i++) {
       const sp = this.spits[i];
       sp.visible = !!spits[i];

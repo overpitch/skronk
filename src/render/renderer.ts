@@ -28,12 +28,29 @@ const PICKUP_COLORS: Record<string, number> = {
   ammo: 0xffc800,
   machinegun: 0xb0b8c8,
   shotgun: 0xd08a40,
+  nailgun: 0xa8a8a0,
+  chaingun: 0xe0c040,
+  laser: 0xff4040,
+  ricochet: 0x60d0d0,
+  swapper: 0xb060ff,
   grenadelauncher: 0x6fbf4a,
   rocketlauncher: 0xff5a3a,
   railgun: 0x5fe6ff,
 };
 /** View punch per shot, radians. */
-const SHOT_PUNCH: Record<WeaponId, number> = { fists: 0.004, machinegun: 0.006, shotgun: 0.03, grenadelauncher: 0.012, rocketlauncher: 0.014, railgun: 0.024 };
+const SHOT_PUNCH: Record<WeaponId, number> = {
+  fists: 0.004,
+  machinegun: 0.006,
+  shotgun: 0.03,
+  nailgun: 0.004,
+  chaingun: 0.003,
+  grenadelauncher: 0.012,
+  rocketlauncher: 0.014,
+  laser: 0,
+  railgun: 0.024,
+  ricochet: 0.01,
+  swapper: 0.008,
+};
 const RAIL_COLOR = 0x7ff0ff;
 
 const HORIZONTAL_FOV_DEG = 100;
@@ -267,6 +284,8 @@ export class GameRenderer {
     const rockets: { id: number; head: THREE.Vector3; dir: THREE.Vector3; travelled: number }[] = [];
     const grenades: { pos: THREE.Vector3; fuseLeft: number }[] = [];
     const spits: THREE.Vector3[] = [];
+    const discs: THREE.Vector3[] = [];
+    const orbs: THREE.Vector3[] = [];
     const live = new Set<number>();
     for (const pr of world.projectiles) {
       live.add(pr.id);
@@ -284,11 +303,13 @@ export class GameRenderer {
       }
       if (pr.weapon === "rocketlauncher") rockets.push({ id: pr.id, head, dir, travelled });
       else if (pr.weapon === "spit") spits.push(head);
+      else if (pr.weapon === "ricochet") discs.push(head);
+      else if (pr.weapon === "swapper") orbs.push(head);
       else if (pr.weapon === "grenadelauncher") grenades.push({ pos: head, fuseLeft: Math.max(0, ((pr.fuse ?? world.tick) - world.tick) / 60) });
       else tracers.push({ head, dir, travelled });
     }
     for (const id of this.tracerOffsets.keys()) if (!live.has(id)) this.tracerOffsets.delete(id);
-    this.effects.update(dt, tracers, rockets, grenades, spits);
+    this.effects.update(dt, tracers, rockets, grenades, spits, discs, orbs);
 
     // Pickups: hidden while waiting to respawn.
     world.pickups.forEach((pk, i) => {
@@ -308,7 +329,7 @@ export class GameRenderer {
       this.fovKick = eased;
       this.applyFov();
     }
-    this.viewModel.update(dt, speed, !!me?.onGround, !!me?.alive, WEAPONS[me?.weapon ?? 1]?.id ?? "machinegun");
+    this.viewModel.update(dt, speed, !!me?.onGround, !!me?.alive, WEAPONS[me?.weapon ?? 1]?.id ?? "machinegun", me?.spin ?? 0);
 
     if (this.quality.shadows) this.renderer.shadowMap.needsUpdate = true;
     this.portals.renderViews(this.renderer, this.camera, world.portals, (p) => world.linkedPortal(p));
@@ -401,9 +422,16 @@ export class GameRenderer {
           // Your own trail starts at your gun's muzzle, not your eye.
           const segments = e.segments.map(([a, b]) => [new THREE.Vector3(a.x, a.y, a.z), new THREE.Vector3(b.x, b.y, b.z)] as [THREE.Vector3, THREE.Vector3]);
           if (e.player === localId && segments.length) segments[0][0] = this.muzzle(new THREE.Vector3());
-          this.effects.trail(segments, RAIL_COLOR);
+          // The railgun leaves a lingering trail; the laser a thin red beam while held; the chaingun a flicker.
+          if (e.weapon === "laser") this.effects.trail(segments, 0xff3030, 0.06, 0.6, false);
+          else if (e.weapon === "chaingun") this.effects.trail(segments, 0xffe08a, 0.04, 0.5, false);
+          else this.effects.trail(segments, RAIL_COLOR);
           break;
         }
+        case "swap":
+          // Purple sparks where each of them was.
+          for (const p of [e.aPos, e.bPos]) this.effects.splash(new THREE.Vector3(p.x, p.y, p.z), new THREE.Vector3(0, 0, 1), 0xc080ff, 28);
+          break;
         case "shielded":
           // Spawn protection soaked it up: sparks, no flinch.
           if (e.victim !== localId) this.effects.playerImpact(new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z), this.v2.copy(this.forward));

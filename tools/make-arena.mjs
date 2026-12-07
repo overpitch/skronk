@@ -66,6 +66,11 @@ writeMap("arena", {
     { classname: "pickup_shotgun", origin: "0 400 17" },
     { classname: "pickup_shotgun", origin: "0 -400 17" },
     { classname: "pickup_grenadelauncher", origin: "-680 300 17" },
+    { classname: "pickup_nailgun", origin: "680 300 17" },
+    { classname: "pickup_chaingun", origin: "-200 0 17" },
+    { classname: "pickup_laser", origin: "200 0 17" },
+    { classname: "pickup_ricochet", origin: "680 -300 17" },
+    { classname: "pickup_swapper", origin: "-680 -300 17" },
     // Horde: monsters come in round the edges, on the floor and up on the walkways.
     { classname: "monster_spawn", origin: "-720 160 25" },
     { classname: "monster_spawn", origin: "-720 -250 25" },

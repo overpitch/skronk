@@ -309,11 +309,16 @@ export class Hud {
 
   /** One box per slot: key, name and ammo; the weapon in hand lit, ones you don't hold faint. */
   private updateWeaponBar(me: PlayerState) {
+    // Only the weapons you're carrying (eleven slots don't fit across the screen).
     const parts = WEAPONS.map((w, i) => {
       const held = holds(me, i);
+      if (!held) return "";
       const cls = ["slot", i === me.weapon ? "current" : "", held ? "" : "missing", held && !canFire(me, i) ? "empty" : ""].filter(Boolean).join(" ");
       const ammo = w.ammoPerShot > 0 && held ? ` ${me.ammo[i]}` : "";
-      return `<span class="${cls}"><span class="key">${i + 1}</span>${w.name}${ammo}</span>`;
+      const key = i < 9 ? String(i + 1) : i === 9 ? "0" : "−";
+      // Compact: the key and ammo; only the weapon in hand shows its name.
+      const name = i === me.weapon ? w.name : "";
+      return `<span class="${cls}"><span class="key">${key}</span>${name}${ammo}</span>`;
     });
     const markup = parts.join("");
     if (markup === this.barText) return;

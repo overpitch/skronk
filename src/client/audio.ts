@@ -63,6 +63,11 @@ export class Sfx {
           else if (e.weapon === "rocketlauncher") this.launch(gain, pan);
           else if (e.weapon === "grenadelauncher") this.thunk(gain, pan);
           else if (e.weapon === "railgun") this.zap(gain, pan);
+          else if (e.weapon === "nailgun") this.tick(gain, pan);
+          else if (e.weapon === "chaingun") this.shot(gain * 0.7, pan);
+          else if (e.weapon === "laser") this.buzz(gain, pan);
+          else if (e.weapon === "ricochet") this.whirr(gain, pan);
+          else if (e.weapon === "swapper") this.warble(gain, pan);
           else this.shot(gain, pan);
           break;
         }
@@ -82,6 +87,12 @@ export class Sfx {
           else if (m) this.snarl(...at(m.pos), m.kind === "runner" ? 1.8 : 1);
           break;
         }
+        case "swap":
+          if (e.a === localId || e.b === localId) {
+            this.tone("sine", 300, 1200, 0.25, 0.3);
+            this.tone("sine", 1200, 300, 0.25, 0.2, 0.05);
+          }
+          break;
         case "bounce":
           this.clink(...at(e.pos));
           break;
@@ -444,6 +455,37 @@ export class Sfx {
     const f = 70 + Math.random() * 40;
     this.drop(dest, f * 1.3, f, 0.8, 0.45, "sawtooth");
     this.noiseBurst(dest, "bandpass", 400, 250, 0.7, 0.25, 4);
+  }
+
+  /** Nailgun: a sharp metal tick. */
+  private tick(gain: number, pan: number) {
+    if (gain <= 0.01) return;
+    const dest = this.out(gain * 0.7, pan);
+    this.noiseBurst(dest, "highpass", 4000, 3000, 0.03, 0.5);
+    this.drop(dest, 900, 600, 0.04, 0.2, "square");
+  }
+
+  /** Laser: a buzzing hum, at most a few times a second however fast it fires. */
+  private lastBuzz = 0;
+  private buzz(gain: number, pan: number) {
+    const ctx = this.ctx!;
+    if (gain <= 0.01 || ctx.currentTime - this.lastBuzz < 0.1) return;
+    this.lastBuzz = ctx.currentTime;
+    this.drop(this.out(gain * 0.5, pan), 220, 210, 0.11, 0.3, "sawtooth");
+  }
+
+  /** Ricochet: a spinning whirr. */
+  private whirr(gain: number, pan: number) {
+    if (gain <= 0.01) return;
+    this.drop(this.out(gain, pan), 1400, 700, 0.25, 0.25, "triangle");
+  }
+
+  /** Swapper: a rising warble. */
+  private warble(gain: number, pan: number) {
+    if (gain <= 0.01) return;
+    const dest = this.out(gain, pan);
+    this.drop(dest, 200, 800, 0.3, 0.3, "sine");
+    this.drop(dest, 260, 1040, 0.3, 0.15, "triangle");
   }
 
   /** Grenade launcher: a hollow pop. */

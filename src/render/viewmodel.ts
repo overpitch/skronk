@@ -136,6 +136,66 @@ export class ViewModel {
       part(box(1.1, 1.1, 2.6), dark, 0, 2.4, -1); // sight
     });
 
+    model("nailgun", { flashAt: new THREE.Vector3(0, 0.4, -12), flashColor: 0xd0d0c0, kickBack: 1.2, kickPitch: 0.08 }, (part) => {
+      part(box(2.6, 2.8, 8), metal, 0, 0, 0.5, false);
+      // Two barrels side by side, and a nail drum underneath.
+      tube(part, 0.45, 0.45, 8, dark, 0.55, 0.6, -7.5, false);
+      tube(part, 0.45, 0.45, 8, dark, -0.55, 0.6, -7.5, false);
+      tube(part, 1.6, 1.6, 2, metal, 0, -1.6, -2.5, false);
+      part(box(0.3, 0.4, 6), new THREE.MeshBasicMaterial({ color: 0xffe070 }), 1.4, 1.1, 0);
+      const grip = part(box(1.7, 3.6, 2), dark, 0, -2.4, 3, false);
+      grip.rotation.x = -0.35;
+    });
+
+    model("chaingun", { flashAt: new THREE.Vector3(0, 0.3, -13), flashColor: 0xfff0b0, kickBack: 0.8, kickPitch: 0.05 }, (part) => {
+      part(box(3, 3, 7), dark, 0, 0, 1, false);
+      // A cluster of barrels that spins with the gun.
+      const spinner = new THREE.Group();
+      spinner.position.set(0, 0.3, -6.5);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 9, 8), metal);
+        b.rotation.x = Math.PI / 2;
+        b.position.set(Math.cos(a) * 0.9, Math.sin(a) * 0.9, 0);
+        spinner.add(b);
+      }
+      part(new THREE.BoxGeometry(0.01, 0.01, 0.01), dark, 0, 0, 0, false).add(spinner);
+      spinner.userData.spinner = true;
+      tube(part, 1.4, 1.4, 0.8, metal, 0, 0.3, -2.4, true);
+      const grip = part(box(1.7, 3.6, 2), metal, 0, -2.4, 3, false);
+      grip.rotation.x = -0.35;
+    });
+
+    model("laser", { flashAt: new THREE.Vector3(0, 0.4, -12.5), flashColor: 0xff5050, kickBack: 0, kickPitch: 0 }, (part) => {
+      part(box(2.2, 2.4, 9), new THREE.MeshLambertMaterial({ color: 0xd8dce4 }), 0, 0, 0.5, false);
+      tube(part, 0.35, 0.6, 5, dark, 0, 0.4, -7, false);
+      // Lens and a red strip.
+      tube(part, 0.7, 0.7, 0.4, new THREE.MeshBasicMaterial({ color: 0xff4040 }), 0, 0.4, -9.6, false);
+      part(box(0.35, 0.5, 8), new THREE.MeshBasicMaterial({ color: 0xff4040 }), 1.15, 0.9, 0.5);
+      const grip = part(box(1.7, 3.6, 2), dark, 0, -2.4, 3, false);
+      grip.rotation.x = -0.35;
+    });
+
+    model("ricochet", { flashAt: new THREE.Vector3(0, 0.6, -10), flashColor: 0xa0ffff, kickBack: 1.8, kickPitch: 0.12 }, (part) => {
+      part(box(2.6, 2.6, 8), metal, 0, 0, 0.5, false);
+      // A disc sitting in the launcher's slot.
+      const disc = part(new THREE.CylinderGeometry(2.2, 2.2, 0.4, 20), new THREE.MeshLambertMaterial({ color: 0x9fe8e8 }), 0, 1.6, -5, false);
+      disc.rotation.x = 0;
+      part(box(0.35, 0.5, 7), new THREE.MeshBasicMaterial({ color: 0x60ffff }), 1.4, 0.8, 0);
+      const grip = part(box(1.7, 3.6, 2), dark, 0, -2.4, 3, false);
+      grip.rotation.x = -0.35;
+    });
+
+    model("swapper", { flashAt: new THREE.Vector3(0, 0.6, -10), flashColor: 0xc080ff, kickBack: 1.4, kickPitch: 0.1 }, (part) => {
+      part(box(2.4, 2.6, 7), new THREE.MeshLambertMaterial({ color: 0x3a2e4a }), 0, 0, 1, false);
+      // A glowing orb held in prongs at the front.
+      part(new THREE.SphereGeometry(1.4, 14, 10), new THREE.MeshBasicMaterial({ color: 0xc080ff }), 0, 0.6, -5.5, false);
+      part(box(0.4, 0.4, 3.5), dark, 1.3, 0.6, -4.6);
+      part(box(0.4, 0.4, 3.5), dark, -1.3, 0.6, -4.6);
+      const grip = part(box(1.7, 3.6, 2), dark, 0, -2.4, 3, false);
+      grip.rotation.x = -0.35;
+    });
+
     model("railgun", { flashAt: new THREE.Vector3(0, 0.4, -17), flashColor: 0x9ff4ff, kickBack: 3.6, kickPitch: 0.24 }, (part) => {
       part(box(2.2, 2.6, 10), dark, 0, 0, 0.5, false);
       tube(part, 0.45, 0.5, 13, metal, 0, 0.4, -10, false);
@@ -207,10 +267,14 @@ export class ViewModel {
   }
 
   /** speedFraction: horizontal speed / max run speed. `weapon` is the one in hand. */
-  update(dt: number, speedFraction: number, onGround: boolean, visible: boolean, weapon: WeaponId) {
+  update(dt: number, speedFraction: number, onGround: boolean, visible: boolean, weapon: WeaponId, spin = 0) {
     if (weapon !== this.current) this.show(weapon, true);
     this.holder.visible = visible;
     const m = this.models.get(weapon)!;
+    // The chaingun's barrels turn with its spin.
+    m.group.traverse((o) => {
+      if (o.userData.spinner) o.rotation.z += dt * spin * 40;
+    });
     this.kick *= Math.exp(-KICK_RECOVERY * dt);
     this.jab *= Math.exp(-KICK_RECOVERY * 0.8 * dt);
     this.swap = Math.max(0, this.swap - dt / SWAP_SECONDS);

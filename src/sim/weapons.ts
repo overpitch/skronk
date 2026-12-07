@@ -1,18 +1,30 @@
 /**
  * The weapons: what each one does, and the trigger, switching and ammo rules
- * they share: fists, machine gun, shotgun, grenade launcher, rocket launcher, railgun.
+ * they share: fists, machine gun, shotgun, nailgun, chaingun, grenade launcher,
+ * rocket launcher, laser, railgun, Ricochet, Swapper.
  *
  * The ids are plain names, used in code and in map entities (pickup_shotgun).
  * `name` is what players see; it can change without touching anything else.
  *
  * A player holds a set of weapons (a bitmask by index), ammo per weapon, and
- * one weapon in hand. Fists are always held and need no ammo. Number keys pick
- * by slot (index + 1).
+ * one weapon in hand. Fists are always held and need no ammo. Keys 1-9 and 0
+ * pick slots 1-10, minus the eleventh.
  */
 import type { PlayerCommand } from "./command";
 import { secondsToTicks } from "./tick";
 
-export type WeaponId = "fists" | "machinegun" | "shotgun" | "grenadelauncher" | "rocketlauncher" | "railgun";
+export type WeaponId =
+  | "fists"
+  | "machinegun"
+  | "shotgun"
+  | "nailgun"
+  | "chaingun"
+  | "grenadelauncher"
+  | "rocketlauncher"
+  | "laser"
+  | "railgun"
+  | "ricochet"
+  | "swapper";
 
 export interface SplashSpec {
   /** Reach of the blast, map units. */
@@ -58,6 +70,13 @@ export interface WeaponSpec {
   fuseTicks: number;
   /** Projectiles: upward speed added at launch, so it arcs (units per second). */
   lob: number;
+  /** Chaingun: held, it spins up over spinUpTicks from fireTicks between shots to spunTicks (0: no spin). */
+  spinUpTicks: number;
+  spunTicks: number;
+  /** Ricochet: bounces off walls this many times without losing speed (0: stops at the first). */
+  ricochets: number;
+  /** Swapper: whoever it hits trades places with whoever fired it. */
+  swaps: boolean;
   /** 0: never runs out. */
   ammoPerShot: number;
   maxAmmo: number;
@@ -81,6 +100,10 @@ const base = {
   bounce: 0,
   fuseTicks: 0,
   lob: 0,
+  spinUpTicks: 0,
+  spunTicks: 0,
+  ricochets: 0,
+  swaps: false,
   pickupAmmo: 0,
   boxAmmo: 0,
 };
@@ -138,6 +161,42 @@ export const WEAPONS: readonly WeaponSpec[] = [
   },
   {
     ...base,
+    id: "nailgun",
+    name: "Nailgun",
+    shot: "projectile",
+    fireTicks: secondsToTicks(0.1),
+    // More damage than the machine gun, but the nails are slower: you lead your target.
+    damage: 12,
+    speed: 1400,
+    spread: 0.012,
+    radius: 3,
+    knockback: 25,
+    ammoPerShot: 1,
+    maxAmmo: 150,
+    pickupAmmo: 40,
+    boxAmmo: 30,
+  },
+  {
+    ...base,
+    id: "chaingun",
+    name: "Chaingun",
+    shot: "hitscan",
+    // Spins up while the trigger is held: from fireTicks between shots to spunTicks.
+    fireTicks: secondsToTicks(0.17),
+    spunTicks: 3,
+    spinUpTicks: secondsToTicks(1),
+    damage: 6,
+    spread: 0.03,
+    range: 4096,
+    radius: 1,
+    knockback: 12,
+    ammoPerShot: 1,
+    maxAmmo: 300,
+    pickupAmmo: 100,
+    boxAmmo: 60,
+  },
+  {
+    ...base,
     id: "grenadelauncher",
     name: "Grenade launcher",
     shot: "projectile",
@@ -172,6 +231,21 @@ export const WEAPONS: readonly WeaponSpec[] = [
   },
   {
     ...base,
+    id: "laser",
+    name: "Laser",
+    shot: "hitscan",
+    // A beam held on: a small hit every other tick while it's on you (90 per second).
+    fireTicks: 2,
+    damage: 3,
+    range: 3000,
+    radius: 1,
+    ammoPerShot: 1,
+    maxAmmo: 200,
+    pickupAmmo: 60,
+    boxAmmo: 40,
+  },
+  {
+    ...base,
     id: "railgun",
     name: "Railgun",
     shot: "hitscan",
@@ -184,6 +258,40 @@ export const WEAPONS: readonly WeaponSpec[] = [
     maxAmmo: 25,
     pickupAmmo: 10,
     boxAmmo: 5,
+  },
+  {
+    ...base,
+    id: "ricochet",
+    name: "Ricochet",
+    shot: "projectile",
+    fireTicks: secondsToTicks(0.6),
+    // A spinning disc that bounces off walls (no loss of speed) up to `ricochets` times; after its
+    // first bounce it can hit you too.
+    damage: 30,
+    speed: 1100,
+    radius: 4,
+    knockback: 120,
+    ricochets: 4,
+    ammoPerShot: 1,
+    maxAmmo: 40,
+    pickupAmmo: 15,
+    boxAmmo: 10,
+  },
+  {
+    ...base,
+    id: "swapper",
+    name: "Swapper",
+    shot: "projectile",
+    fireTicks: secondsToTicks(1.2),
+    // A slow orb: whoever (or whatever monster) it hits trades places with you, each keeping its own speed.
+    damage: 0,
+    speed: 900,
+    radius: 6,
+    swaps: true,
+    ammoPerShot: 1,
+    maxAmmo: 10,
+    pickupAmmo: 5,
+    boxAmmo: 2,
   },
 ];
 
@@ -232,7 +340,7 @@ export const SPAWN_AMMO = 100;
 export const SWITCH_TICKS = secondsToTicks(0.25);
 
 /** With the trigger pulled on an empty weapon, switch to the first of these that has ammo. */
-const EMPTY_SWITCH_ORDER = ["shotgun", "machinegun", "railgun", "rocketlauncher", "grenadelauncher", "fists"].map(weaponIndex);
+const EMPTY_SWITCH_ORDER = ["chaingun", "nailgun", "shotgun", "machinegun", "laser", "railgun", "ricochet", "rocketlauncher", "grenadelauncher", "fists"].map(weaponIndex);
 
 /** The part of a player the trigger works on. */
 export interface Armed {
@@ -244,16 +352,18 @@ export interface Armed {
   ammo: number[];
   /** Ticks until the weapon in hand can fire. */
   fireCooldown: number;
+  /** Chaingun: how far spun up, 0..1. */
+  spin: number;
 }
 
 export const holds = (p: Pick<Armed, "weapons">, w: number) => (p.weapons & (1 << w)) !== 0;
 /** Holds it and has the ammo for a shot. */
 export const canFire = (p: Pick<Armed, "weapons" | "ammo">, w: number) => holds(p, w) && p.ammo[w] >= WEAPONS[w].ammoPerShot;
 
-export function startingArms(): Pick<Armed, "weapon" | "weapons" | "ammo"> {
+export function startingArms(): Pick<Armed, "weapon" | "weapons" | "ammo" | "spin"> {
   const ammo = WEAPONS.map(() => 0);
   ammo[MACHINE_GUN] = SPAWN_AMMO;
-  return { weapon: MACHINE_GUN, weapons: SPAWN_WEAPONS, ammo };
+  return { weapon: MACHINE_GUN, weapons: SPAWN_WEAPONS, ammo, spin: 0 };
 }
 
 /** Puts weapon `w` in hand, if you hold it with ammo. Returns whether it changed. */
@@ -290,8 +400,11 @@ export interface TriggerResult {
 export function triggerTick(p: Armed, cmd: Pick<PlayerCommand, "fire" | "weapon">): TriggerResult {
   if (p.fireCooldown > 0) p.fireCooldown--;
   let switched = cmd.weapon > 0 && switchWeapon(p, cmd.weapon - 1);
-  if (!cmd.fire || p.fireCooldown > 0) return { fired: false, dry: false, switched };
   const spec = WEAPONS[p.weapon];
+  // The chaingun spins up while the trigger's held, and winds down (a bit quicker) when it isn't.
+  if (spec.spinUpTicks > 0 && cmd.fire) p.spin = Math.min(1, (p.spin ?? 0) + 1 / spec.spinUpTicks);
+  else p.spin = Math.max(0, (p.spin ?? 0) - 1.5 / Math.max(1, spec.spinUpTicks || 60));
+  if (!cmd.fire || p.fireCooldown > 0) return { fired: false, dry: false, switched };
   if (p.ammo[p.weapon] < spec.ammoPerShot) {
     // Out: switch to something that still shoots.
     const next = EMPTY_SWITCH_ORDER.find((w) => canFire(p, w)) ?? FISTS;
@@ -300,7 +413,7 @@ export function triggerTick(p: Armed, cmd: Pick<PlayerCommand, "fire" | "weapon"
     return { fired: false, dry: true, switched };
   }
   p.ammo[p.weapon] -= spec.ammoPerShot;
-  p.fireCooldown = spec.fireTicks;
+  p.fireCooldown = spec.spinUpTicks > 0 ? Math.round(spec.fireTicks + (spec.spunTicks - spec.fireTicks) * p.spin) : spec.fireTicks;
   return { fired: true, dry: false, switched };
 }
 
@@ -310,7 +423,12 @@ export function triggerTick(p: Armed, cmd: Pick<PlayerCommand, "fire" | "weapon"
  * from shot to shot without randomness.
  */
 export function pelletOffsets(spec: WeaponSpec, turn: number): [number, number][] {
-  if (spec.pellets <= 1) return [[0, 0]];
+  // One shot with a spread (chaingun, nailgun): somewhere inside it, varying shot to shot.
+  if (spec.pellets <= 1) {
+    if (spec.spread <= 0) return [[0, 0]];
+    const r = spec.spread * ((turn * 7.3) % 1);
+    return [[Math.cos(turn) * r, Math.sin(turn) * r]];
+  }
   const out: [number, number][] = [[0, 0]];
   const rest = spec.pellets - 1;
   const inner = Math.floor(rest * 0.4);

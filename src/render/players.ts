@@ -101,6 +101,12 @@ export class PlayerModels {
   private redMat = new THREE.MeshLambertMaterial({ color: 0x8c2a22 });
   private railMat = new THREE.MeshBasicMaterial({ color: 0x7ff0ff });
   private greenMat = new THREE.MeshLambertMaterial({ color: 0x3d5a2a });
+  private goldMat = new THREE.MeshBasicMaterial({ color: 0xe0c040 });
+  private whiteMat = new THREE.MeshLambertMaterial({ color: 0xd8dce4 });
+  private redGlowMat = new THREE.MeshBasicMaterial({ color: 0xff4040 });
+  private cyanMat = new THREE.MeshLambertMaterial({ color: 0x9fe8e8 });
+  private violetMat = new THREE.MeshBasicMaterial({ color: 0xc080ff });
+  private violetDarkMat = new THREE.MeshLambertMaterial({ color: 0x3a2e4a });
   private limeMat = new THREE.MeshBasicMaterial({ color: 0x9cff5a });
 
   constructor(
@@ -334,6 +340,34 @@ export class PlayerModels {
       block(7.6, 2.5, 7.6, this.redMat, 30, -3, -1.5), // front ring
       block(2.5, 3, 6, this.gunMat, 10, -3, -8), // grip
       dw && block(1, 18, 1, this.visorMat, 15, -6.8, 1.5),
+    );
+    model(
+      "nailgun",
+      block(4.5, 18, 5, this.gunMat, 14, -3, -4),
+      block(3.6, 10, 2, this.gunMat, 28, -3, -3), // twin barrels
+      block(4, 5, 5, this.gunMat, 16, -3, -7.5), // nail drum
+    );
+    model(
+      "chaingun",
+      block(5, 14, 6, this.gunMat, 12, -3, -4),
+      block(4.6, 16, 4.6, this.gunMat, 27, -3, -3.5), // barrel cluster
+      dw && block(5.2, 2, 5.2, this.goldMat, 20, -3, -3.5),
+    );
+    model(
+      "laser",
+      block(3.4, 20, 4, this.whiteMat, 14, -3, -4),
+      block(2, 8, 2, this.gunMat, 28, -3, -3.4),
+      block(3.6, 14, 1, this.redGlowMat, 16, -3, -1.8),
+    );
+    model(
+      "ricochet",
+      block(4.5, 18, 5, this.gunMat, 14, -3, -4),
+      block(7, 7, 1, this.cyanMat, 22, -3, -0.5), // disc in its slot
+    );
+    model(
+      "swapper",
+      block(4, 16, 5, this.violetDarkMat, 13, -3, -4),
+      block(3.2, 3.2, 3.2, this.violetMat, 24, -3, -3.4), // the orb
     );
     model(
       "railgun",

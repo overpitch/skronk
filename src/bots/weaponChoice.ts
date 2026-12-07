@@ -10,11 +10,19 @@ const SUITS: Record<WeaponId, (d: number) => number> = {
   fists: (d) => (d < 90 ? 0.3 : 0.02),
   machinegun: (d) => (d < 1200 ? 0.5 : 0.35),
   shotgun: (d) => (d < 250 ? 1.25 : d < 450 ? 0.75 : 0.15),
+  nailgun: (d) => (d < 700 ? 0.7 : 0.35),
+  // Bots don't worry about the spin-up: close to middle range it shreds.
+  chaingun: (d) => (d < 600 ? 0.85 : d < 1100 ? 0.6 : 0.3),
   // Lobbed: good at middle range, round corners; up close it lands at your own feet.
   grenadelauncher: (d) => (d < 160 ? 0.1 : d < 650 ? 0.8 : 0.3),
   // Too close and the blast hurts you too.
   rocketlauncher: (d) => (d < 140 ? 0.1 : d < 250 ? 0.8 : d < 900 ? 0.95 : 0.45),
+  laser: (d) => (d < 1800 ? 0.75 : 0.3),
   railgun: (d) => (d > 500 ? 1 : d > 250 ? 0.75 : 0.45),
+  // Bounces back at whoever threw it: middling, and not up close.
+  ricochet: (d) => (d < 150 ? 0.2 : d < 800 ? 0.6 : 0.3),
+  // A trick, not a fighting weapon: bots never pick it.
+  swapper: () => -1,
 };
 
 /** Fighting distance per weapon: closes in beyond `far`, backs off inside `near`. */
@@ -22,9 +30,14 @@ export const FIGHT_RANGE: Record<WeaponId, { near: number; far: number }> = {
   fists: { near: 0, far: 40 },
   machinegun: { near: 180, far: 650 },
   shotgun: { near: 80, far: 280 },
+  nailgun: { near: 150, far: 550 },
+  chaingun: { near: 150, far: 500 },
   grenadelauncher: { near: 220, far: 600 },
   rocketlauncher: { near: 250, far: 750 },
+  laser: { near: 250, far: 1000 },
   railgun: { near: 350, far: 1400 },
+  ricochet: { near: 200, far: 650 },
+  swapper: { near: 200, far: 650 },
 };
 
 /** A change of weapon has to be at least this much better, so it doesn't flick back and forth at a boundary. */
@@ -65,6 +78,11 @@ export function hasGunAmmo(me: Pick<Armed, "weapons" | "ammo">): boolean {
 export const WEAPON_WANT: Record<string, number> = {
   machinegun: 0.2,
   shotgun: 1.2,
+  nailgun: 1.0,
+  chaingun: 1.3,
+  laser: 1.2,
+  ricochet: 0.9,
+  swapper: 0.1,
   grenadelauncher: 1.3,
   rocketlauncher: 1.6,
   railgun: 1.5,

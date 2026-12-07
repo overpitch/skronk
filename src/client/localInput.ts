@@ -126,9 +126,10 @@ export class LocalInput {
       this.keys.add(e.code);
       if (e.code === "Tab") e.preventDefault(); // held for the scoreboard, not moving focus
       if (e.code === "KeyE" && !e.repeat) this.portalPresses++;
-      // Number keys pick a weapon by slot.
-      const digit = /^Digit([1-9])$/.exec(e.code);
-      if (digit && !e.repeat && Number(digit[1]) <= WEAPON_COUNT) this.weaponRequest = { slot: Number(digit[1]) };
+      // Number keys pick a weapon by slot: 1-9, then 0 for the tenth and minus for the eleventh.
+      const digit = /^Digit([0-9])$/.exec(e.code);
+      const slot = digit ? Number(digit[1]) || 10 : e.code === "Minus" ? 11 : 0;
+      if (slot && !e.repeat && slot <= WEAPON_COUNT) this.weaponRequest = { slot };
       if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
     });
     window.addEventListener("keyup", (e) => this.keys.delete(e.code));

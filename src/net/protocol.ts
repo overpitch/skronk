@@ -34,6 +34,8 @@ export interface PlayerSnap {
   weapons: number;
   ammo: number[];
   firing: boolean;
+  /** Chaingun spin, 0..1. */
+  spin: number;
   frags: number;
   deaths: number;
   respawnTick: number;
@@ -51,6 +53,7 @@ export interface ProjectileSnap {
   velocity: V3;
   hops: number;
   weapon: ShotKind;
+  bounces?: number;
   /** Grenades: the tick it goes off. */
   fuse?: number;
 }

@@ -544,6 +544,26 @@
 "origin" "100 -100 17"
 }
 {
+"classname" "pickup_chaingun"
+"origin" "-640 280 17"
+}
+{
+"classname" "pickup_nailgun"
+"origin" "300 400 17"
+}
+{
+"classname" "pickup_laser"
+"origin" "-192 300 -239"
+}
+{
+"classname" "pickup_ricochet"
+"origin" "800 -400 17"
+}
+{
+"classname" "pickup_swapper"
+"origin" "-850 -400 17"
+}
+{
 "classname" "monster_spawn"
 "origin" "950 -180 25"
 }

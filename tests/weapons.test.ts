@@ -412,3 +412,75 @@ describe("grenade launcher", () => {
     }
   });
 });
+
+describe("weapons batch two", () => {
+  const W = (id: string) => weaponIndex(id);
+  const keepAlive = (...ps: PlayerState[]) => ps.forEach((p) => ((p.health = 100), (p.armor = 0), (p.protectedUntil = 0)));
+
+  it("nailgun: nails slower than bullets, more damage each", () => {
+    expect(weaponById("nailgun").speed).toBeLessThan(weaponById("machinegun").speed);
+    expect(weaponById("nailgun").damage).toBeGreaterThan(weaponById("machinegun").damage);
+    const { world, a } = duel(400);
+    arm(a, W("nailgun"));
+    const events = run(world, 60, { 1: { fire: true } });
+    expect(hitsOn(events, 2).length).toBeGreaterThan(3);
+  });
+
+  it("chaingun: starts slow and spins up while held", () => {
+    const { world, a } = duel(2000);
+    arm(a, W("chaingun"));
+    const shotsIn = (ticks: number) => run(world, ticks, { 1: { fire: true } }).filter((e) => e.type === "fire").length;
+    const first = shotsIn(30);
+    run(world, 60, { 1: { fire: true } });
+    const later = shotsIn(30);
+    expect(later).toBeGreaterThan(first * 1.8);
+    expect(a.spin).toBeCloseTo(1, 1);
+    run(world, 120); // let go: it winds down
+    expect(a.spin).toBe(0);
+  });
+
+  it("laser: held on someone, a steady stream of small hits", () => {
+    const { world, a, b } = duel(700);
+    arm(a, W("laser"));
+    let dealt = 0;
+    for (let t = 0; t < 60; t++) {
+      keepAlive(b);
+      for (const e of run(world, 1, { 1: { fire: true } })) if (e.type === "hit" && e.victim === 2) dealt += e.damage;
+    }
+    expect(dealt).toBeGreaterThan(70);
+    expect(dealt).toBeLessThan(110);
+  });
+
+  it("ricochet: a disc bounces off walls without slowing, and after a bounce can hit whoever threw it", () => {
+    const { world, a } = duel(2000);
+    // Facing the east wall from close in: the disc comes straight back.
+    place(a, 350, 0);
+    arm(a, W("ricochet"));
+    const events = run(world, 1, { 1: { fire: true } });
+    const disc = world.projectiles[0];
+    expect(disc.weapon).toBe("ricochet");
+    const speed = Math.hypot(disc.velocity.x, disc.velocity.y, disc.velocity.z);
+    events.push(...run(world, 6, {}));
+    if (world.projectiles[0]) expect(Math.hypot(disc.velocity.x, disc.velocity.y, disc.velocity.z)).toBeCloseTo(speed, 3);
+    events.push(...run(world, 34, {}));
+    expect(events.some((e) => e.type === "bounce")).toBe(true);
+    const back = events.find((e) => e.type === "hit" && e.victim === 1 && e.attacker === 1);
+    expect(back).toBeDefined();
+  });
+
+  it("swapper: you and whoever it hits trade places", () => {
+    const { world, a, b } = duel(500);
+    arm(a, W("swapper"));
+    const was = { a: { ...a.origin }, b: { ...b.origin } };
+    const events = run(world, 40, { 1: { fire: true } });
+    expect(events.some((e) => e.type === "swap" && e.a === 1 && e.b === 2)).toBe(true);
+    expect(a.origin.x).toBeCloseTo(was.b.x, 0);
+    expect(b.origin.x).toBeCloseTo(was.a.x, 0);
+    expect(b.health).toBe(100); // it doesn't hurt
+  });
+
+  it("keys: 0 picks the tenth slot and minus the eleventh", () => {
+    expect(WEAPONS[9].id).toBe("ricochet");
+    expect(WEAPONS[10].id).toBe("swapper");
+  });
+});

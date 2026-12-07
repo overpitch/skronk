@@ -27,6 +27,7 @@ export function captureSnapshot(world: World): WorldSnapshot {
     weapons: p.weapons,
     ammo: [...p.ammo],
     firing: p.firing,
+    spin: p.spin,
     frags: p.frags,
     deaths: p.deaths,
     respawnTick: p.respawnTick,
@@ -48,6 +49,7 @@ export function captureSnapshot(world: World): WorldSnapshot {
       hops: pr.hops,
       weapon: pr.weapon,
       fuse: pr.fuse,
+      bounces: pr.bounces,
     })),
     monsters: world.monsters.map((m) => ({
       id: m.id,
@@ -96,6 +98,7 @@ export function applySnapshot(world: World, snap: WorldSnapshot) {
     p.weapons = s.weapons;
     p.ammo = [...s.ammo];
     p.firing = s.firing;
+    p.spin = s.spin ?? 0;
     p.frags = s.frags;
     p.deaths = s.deaths;
     p.respawnTick = s.respawnTick;
@@ -115,6 +118,7 @@ export function applySnapshot(world: World, snap: WorldSnapshot) {
       hops: s.hops,
       weapon: s.weapon,
       fuse: s.fuse,
+      bounces: s.bounces,
     });
   }
   world.monsters.length = 0;
