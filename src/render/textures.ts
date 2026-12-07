@@ -5,6 +5,19 @@ import * as THREE from "three";
  * `repeat` is set to 1/size once its real size is known. Missing textures get a
  * generated checkerboard so a typo shows up clearly instead of breaking the map.
  */
+/**
+ * Puts a loaded image into a texture that's been showing a stand-in. The GPU's
+ * copy is thrown away first: its storage is fixed at the stand-in's size, and a
+ * bigger image wouldn't fit (the stand-in would stay on screen).
+ */
+function swapImage(tex: THREE.Texture, loaded: THREE.Texture) {
+  const img = loaded.image as { width: number; height: number };
+  tex.dispose();
+  tex.image = loaded.image;
+  tex.repeat.set(1 / img.width, 1 / img.height);
+  tex.needsUpdate = true;
+}
+
 export class TextureLibrary {
   private cache = new Map<string, THREE.Texture>();
   private loader = new THREE.TextureLoader();
@@ -40,10 +53,7 @@ export class TextureLibrary {
     this.loader.load(
       `${this.normalsRoot}/${name}.png`,
       (loaded) => {
-        const img = loaded.image as { width: number; height: number };
-        t.image = loaded.image;
-        t.repeat.set(1 / img.width, 1 / img.height);
-        t.needsUpdate = true;
+        swapImage(t, loaded);
       },
       undefined,
       () => {}, // no normal map for this texture: it stays flat
@@ -60,10 +70,8 @@ export class TextureLibrary {
     this.loader.load(
       url,
       (loaded) => {
-        const img = loaded.image as { width: number; height: number };
-        tex!.image = loaded.image;
-        tex!.repeat.set(1 / img.width, 1 / img.height);
-        tex!.needsUpdate = true;
+        swapImage(tex!, loaded);
+        tex!.magFilter = THREE.LinearFilter; // the checkerboard's crisp squares were for the stand-in only
       },
       undefined,
       () => console.warn(`[textures] missing ${url}, using placeholder`),
