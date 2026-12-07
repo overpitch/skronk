@@ -44,6 +44,8 @@ export interface QualityProfile {
   smokeTrails: boolean;
   /** Railgun trails have a soft glow round the bright core. */
   beamGlow: boolean;
+  /** Level surfaces with physically based materials: surface detail (normal maps), shine, a soft reflected surrounding. Else plain lit colour. */
+  richMaterials: boolean;
 }
 
 export const QUALITY: Record<QualityMode, QualityProfile> = {
@@ -64,6 +66,7 @@ export const QUALITY: Record<QualityMode, QualityProfile> = {
     explosionLights: 2,
     smokeTrails: true,
     beamGlow: true,
+    richMaterials: true,
   },
   light: {
     mode: "light",
@@ -82,6 +85,7 @@ export const QUALITY: Record<QualityMode, QualityProfile> = {
     explosionLights: 0,
     smokeTrails: false,
     beamGlow: false,
+    richMaterials: false,
   },
 };
 

@@ -42,7 +42,7 @@ Texture name in the map = `<folder>/<name>`, from `public/assets/textures/`. Cur
 - `base/nodraw`: solid but invisible. Use it on faces nobody will see (backs of walls, under floors).
 - `base/clip`: invisible wall. Blocks players and shots, never drawn.
 
-Add your own: drop a PNG into a folder under `public/assets/textures/` (power-of-two sizes like 64, 128, 256 work best).
+Add your own: drop a PNG into a folder under `public/assets/textures/` (power-of-two sizes like 64, 128, 256 work best). For surface detail that catches the light, add a normal map with the same name under `public/assets/normals/` (same folder name); without one the surface is just flat.
 
 ## Portal surfaces
 

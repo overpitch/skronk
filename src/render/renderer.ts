@@ -17,6 +17,8 @@ import { FIZZLE_COLOR, portalColor } from "./portalColors";
 import { TextureLibrary } from "./textures";
 import { ViewModel } from "./viewmodel";
 import { visibleSurfaces } from "../level/visibleSurfaces";
+import { surfaceLook } from "./materials";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { MonsterModels } from "./monsters";
 import { isMonsterId } from "../sim/monsters";
 import { WEAPONS, type WeaponId } from "../sim/weapons";
@@ -63,6 +65,13 @@ const PUNCH_RECOVERY = 12; // per second
 const FILL_LIGHT = 1.6;
 const SUN_LIGHT = 0.8;
 const MAP_LIGHT = 4;
+/** Filmic tone mapping's exposure: contrast without blowing out the bright panels. */
+const EXPOSURE = 0.95;
+/** Faint haze: far walls fade a little towards the dark, for depth. */
+const FOG_NEAR = 1500;
+const FOG_FAR = 7000;
+/** How much the soft reflected surrounding (Full) shows on surfaces. */
+const ENVIRONMENT = 0.25;
 
 export interface RenderFrame {
   world: World;
@@ -121,11 +130,23 @@ export class GameRenderer {
       this.renderer.shadowMap.autoUpdate = false;
     }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = EXPOSURE;
     this.renderer.autoClear = false;
     this.camera = new THREE.PerspectiveCamera(90, 1, 2, 16384);
     this.camera.up.set(0, 0, 1);
     this.scene.background = new THREE.Color(0x0b0d12);
-    this.textures = new TextureLibrary(textureRoot, Math.min(quality.anisotropy, this.renderer.capabilities.getMaxAnisotropy()));
+    this.scene.fog = new THREE.Fog(0x0b0d12, FOG_NEAR, FOG_FAR);
+    // Normal maps sit beside the textures folder (assets/normals), only needed for Full.
+    const normalsRoot = quality.richMaterials ? textureRoot.replace(/textures$/, "normals") : null;
+    this.textures = new TextureLibrary(textureRoot, Math.min(quality.anisotropy, this.renderer.capabilities.getMaxAnisotropy()), normalsRoot);
+    if (quality.richMaterials) {
+      // A soft, neutral surrounding for shiny and metal surfaces to reflect (no reflections looks flat and dark).
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      this.scene.environmentIntensity = ENVIRONMENT;
+      pmrem.dispose();
+    }
     this.effects = new Effects(this.scene, quality);
     this.players = new PlayerModels(this.scene, quality.detailedBodies, quality.shadows, quality.detailedWeapons);
     this.viewModel = new ViewModel(quality.detailedWeapons);
@@ -161,7 +182,7 @@ export class GameRenderer {
       geo.setAttribute("normal", new THREE.Float32BufferAttribute(g.nrm, 3));
       geo.setAttribute("uv", new THREE.Float32BufferAttribute(g.uv, 2));
       geo.setIndex(g.idx);
-      const mat = new THREE.MeshLambertMaterial({ map: this.textures.get(texture) });
+      const mat = this.surfaceMaterial(texture);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = texture;
       mesh.castShadow = mesh.receiveShadow = this.quality.shadows;
@@ -204,6 +225,22 @@ export class GameRenderer {
       this.scene.add(mesh);
       this.pickupMeshes.push(mesh);
     }
+  }
+
+  /** A level surface's material: physically based with surface detail in Full, plain lit colour in Light. */
+  private surfaceMaterial(texture: string): THREE.Material {
+    const map = this.textures.get(texture);
+    if (!this.quality.richMaterials) return new THREE.MeshLambertMaterial({ map });
+    const look = surfaceLook(texture);
+    const normalMap = this.textures.normal(texture);
+    return new THREE.MeshStandardMaterial({
+      map,
+      normalMap,
+      // The generated maps are OpenGL-style (green = up the image) and the level's UVs keep the image upright.
+      normalScale: new THREE.Vector2(look.bump, look.bump),
+      roughness: look.roughness,
+      metalness: look.metalness,
+    });
   }
 
   /** The sun: shadowless fill from up and to one side, for contrast between faces. */

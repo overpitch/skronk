@@ -12,7 +12,44 @@ export class TextureLibrary {
   constructor(
     private root: string,
     private maxAnisotropy: number,
+    /** Where normal maps live (same names as the textures), or null for none. */
+    private normalsRoot: string | null = null,
   ) {}
+
+  /**
+   * The normal map for a texture (surface detail), from `<normalsRoot>/<name>.png`, or
+   * null if this library has no normals folder. Until it loads (or if there's none for
+   * this texture) it's flat, so the surface just looks plain.
+   */
+  normal(name: string): THREE.Texture | null {
+    if (!this.normalsRoot) return null;
+    const key = `normal:${name}`;
+    let tex = this.cache.get(key);
+    if (tex) return tex;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "rgb(128,128,255)"; // pointing straight out: no detail
+    ctx.fillRect(0, 0, 1, 1);
+    tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.NoColorSpace; // directions, not colours
+    tex.anisotropy = this.maxAnisotropy;
+    this.cache.set(key, tex);
+    const t = tex;
+    this.loader.load(
+      `${this.normalsRoot}/${name}.png`,
+      (loaded) => {
+        const img = loaded.image as { width: number; height: number };
+        t.image = loaded.image;
+        t.repeat.set(1 / img.width, 1 / img.height);
+        t.needsUpdate = true;
+      },
+      undefined,
+      () => {}, // no normal map for this texture: it stays flat
+    );
+    return tex;
+  }
 
   get(name: string): THREE.Texture {
     let tex = this.cache.get(name);
