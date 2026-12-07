@@ -9,7 +9,7 @@ import type { PlayerCommand } from "../sim/command";
 import type { PlayerId, SimEvent } from "../sim/events";
 import type { MatchState } from "../sim/match";
 import type { Portal } from "../sim/portals";
-import type { WeaponId } from "../sim/weapons";
+import type { ShotKind } from "../sim/weapons";
 import type { MonsterKind } from "../sim/monsters";
 
 /** The game server's port; browsers on the same network join ws://<host>:GAME_PORT. */
@@ -50,7 +50,7 @@ export interface ProjectileSnap {
   prev: V3;
   velocity: V3;
   hops: number;
-  weapon: WeaponId;
+  weapon: ShotKind;
   /** Grenades: the tick it goes off. */
   fuse?: number;
 }

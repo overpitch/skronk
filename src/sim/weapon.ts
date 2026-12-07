@@ -5,7 +5,7 @@
  */
 import { set, type Vec3 } from "../math/vec3";
 import { secondsToTicks } from "./tick";
-import type { WeaponId } from "./weapons";
+import type { ShotKind } from "./weapons";
 
 export { WEAPON } from "./weapons";
 
@@ -27,8 +27,8 @@ export interface Projectile {
   velocity: Vec3;
   /** Portals passed through. After the first, the shot can hit whoever fired it. */
   hops: number;
-  /** What fired it (the machine gun's bullets, rockets, grenades). */
-  weapon: WeaponId;
+  /** What fired it (the machine gun's bullets, rockets, grenades, a spitter's spit). */
+  weapon: ShotKind;
   /** Grenades: the tick it goes off by itself. */
   fuse?: number;
 }

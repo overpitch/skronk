@@ -7,11 +7,17 @@
  * straight at you; within reach it stops and swipes. Monsters keep a little apart
  * so a crowd spreads rather than stacking.
  *
+ * Spitters keep their distance instead: in range with a clear view they stop
+ * and lob spit at you (an arc worked out like a bot's grenade, with some lead);
+ * too close they back off, too far or out of sight they come in.
+ *
  * Like bots it only produces commands; the sim moves them.
  */
 import { vec3, type Vec3 } from "../math/vec3";
 import { EYE_HEIGHT, PLAYER_MAXS } from "../sim/movement";
 import { MONSTERS, type MonsterCommand, type MonsterState } from "../sim/monsters";
+import { SPIT } from "../sim/weapons";
+import { lobAim } from "./weaponChoice";
 import type { PlayerState, World } from "../sim/world";
 import type { NavGraph } from "./nav";
 import { portalLinks } from "./portalLinks";
@@ -60,8 +66,25 @@ export class MonsterDirector {
     const flat = Math.hypot(dx, dy);
     const toTarget = Math.atan2(dy, dx);
 
+    // Spitters: from a distance, with a clear view, stop and spit; too close, back off.
+    if (spec.ranged) {
+      const inView = this.clear(world, m.origin, target.origin);
+      if (inView && flat < spec.ranged.min) {
+        return { forward: 1, yaw: toTarget + Math.PI, jump: false, attack: false };
+      }
+      if (inView && flat <= spec.ranged.max) {
+        const fromZ = m.origin.z + EYE_HEIGHT - 4;
+        const first = lobAim(flat, target.origin.z - fromZ, SPIT);
+        // Lead them a little: where they'll be when it lands.
+        const ax = target.origin.x + target.velocity.x * first.time * 0.6;
+        const ay = target.origin.y + target.velocity.y * first.time * 0.6;
+        const aim = lobAim(Math.hypot(ax - m.origin.x, ay - m.origin.y), target.origin.z - fromZ, SPIT);
+        return { forward: 0, yaw: Math.atan2(ay - m.origin.y, ax - m.origin.x), pitch: aim.pitch, jump: false, attack: true };
+      }
+    }
+
     // Within reach: stop and swipe.
-    if (flat < PLAYER_MAXS.x * 2 + spec.reach * 0.8 && Math.abs(target.origin.z - m.origin.z) < 40) {
+    if (!spec.ranged && flat < PLAYER_MAXS.x * 2 + spec.reach * 0.8 && Math.abs(target.origin.z - m.origin.z) < 40) {
       return { forward: 0, yaw: toTarget, jump: false, attack: true };
     }
 

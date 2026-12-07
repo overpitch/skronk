@@ -1,7 +1,8 @@
 /**
  * Monster bodies (Horde mode). The shambler: a hunched, grey-green figure in
  * torn clothes, arms reaching forward. The runner: lean and red-grey, bent low
- * and sprinting, arms pumping. It shuffles towards you, rears back and
+ * and sprinting, arms pumping. The spitter: bloated and yellow-green with a
+ * swollen throat, upright; it rears its head back before it spits. It shuffles towards you, rears back and
  * swipes (the wind-up shows, so you can step away), falls forward when killed
  * and sinks into the floor before the corpse goes.
  *
@@ -15,13 +16,14 @@ import { CORPSE_TICKS, MONSTERS, type MonsterKind, type MonsterState } from "../
 import { TICK_RATE } from "../sim/tick";
 
 const FEET = PLAYER_MINS.z;
-const SKIN: Record<MonsterKind, number> = { shambler: 0x7d8a63, runner: 0x8e5c52 };
+const SKIN: Record<MonsterKind, number> = { shambler: 0x7d8a63, runner: 0x8e5c52, spitter: 0xa9b04c };
+const SAC = 0xd4e05a;
 const CLOTH = 0x5a4a3a;
 const DARK = 0x2a2620;
 const EYES = 0xffd24a;
 const HIT_FLASH_SECONDS = 0.12;
 /** Ground covered per stride: a shambler shuffles, a runner bounds. */
-const STRIDE: Record<MonsterKind, number> = { shambler: 60, runner: 110 };
+const STRIDE: Record<MonsterKind, number> = { shambler: 60, runner: 110, spitter: 55 };
 
 interface Body {
   kind: MonsterKind;
@@ -30,6 +32,9 @@ interface Body {
   hips: [THREE.Group, THREE.Group];
   chest: THREE.Group;
   arms: [THREE.Group, THREE.Group];
+  head: THREE.Group;
+  /** The chest's lean when standing, for the spit's rear-back to work from. */
+  lean: number;
   skin: THREE.MeshLambertMaterial;
   phase: number;
   flash: number;
@@ -104,6 +109,15 @@ export class MonsterModels {
     // Arms: reaching forward, bobbing; winding up a swipe they rear back, then come down.
     const spec = MONSTERS[m.kind];
     const wind = m.windup > 0 ? 1 - m.windup / spec.windupTicks : 0;
+    if (b.kind === "spitter") {
+      // Rears back, swelling, then lurches forward to spit.
+      const rear = m.windup > 0 ? Math.sin(wind * Math.PI) : 0;
+      b.chest.rotation.y = b.lean - rear * 0.55;
+      b.head.rotation.y = 0.1 - rear * 0.5;
+      b.head.scale.setScalar(1 + rear * 0.25);
+      for (let i = 0; i < 2; i++) b.arms[i].rotation.y = -0.5 + Math.sin(b.phase + i * Math.PI) * 0.3 * swing;
+      return;
+    }
     for (let i = 0; i < 2; i++) {
       // Shamblers reach out in front; runners pump their arms, opposite to their legs.
       const reach = runner ? -0.3 + Math.sin(b.phase + i * Math.PI) * 0.9 * swing : -1.35 + Math.sin(b.phase * 0.5 + i) * 0.08;
@@ -114,6 +128,7 @@ export class MonsterModels {
   private build(kind: MonsterKind): Body {
     const d = this.detailed;
     const runner = kind === "runner";
+    const spitter = kind === "spitter";
     const skin = new THREE.MeshLambertMaterial({ color: SKIN[kind], emissive: 0xffffff, emissiveIntensity: 0 });
     // Runners are leaner: thinner limbs and body.
     const thin = runner ? 0.75 : 1;
@@ -155,10 +170,17 @@ export class MonsterModels {
     // Torso, hunched well forward (a runner further still, bent low to sprint).
     const chest = new THREE.Group();
     chest.position.z = FEET + 30;
-    chest.rotation.y = runner ? 0.85 : 0.45;
+    const lean = runner ? 0.85 : spitter ? 0.15 : 0.45;
+    chest.rotation.y = lean;
     inner.add(chest);
-    chest.add(block(16 * thin, 10 * thin, 18, d && !runner ? this.cloth : skin, 0, 0, 9));
-    if (d) {
+    // A spitter is bloated: a wider, rounder body.
+    if (spitter) chest.add(d ? mesh(new THREE.SphereGeometry(11, 12, 10), skin, 1, 0, 9) : block(22, 16, 18, skin, 1, 0, 9));
+    else chest.add(block(16 * thin, 10 * thin, 18, d && !runner ? this.cloth : skin, 0, 0, 9));
+    if (spitter) {
+      // The swollen throat sac it spits from.
+      const sac = new THREE.MeshLambertMaterial({ color: SAC, emissive: SAC, emissiveIntensity: 0.25 });
+      chest.add(d ? mesh(new THREE.SphereGeometry(5, 10, 8), sac, 6, 0, 15) : block(9, 7, 7, sac, 6, 0, 15));
+    } else if (d) {
       chest.add(block(15, 10.4, 6, skin, 0, 0, 16)); // bare shoulders above the torn shirt
       chest.add(block(4, 10.6, 9, skin, 1, 3, 6)); // a rip in the shirt
     }
@@ -169,7 +191,7 @@ export class MonsterModels {
     chest.add(head);
     head.add(d ? mesh(new THREE.SphereGeometry(5, 10, 8), skin, 0, 0, 4) : block(9, 9, 9, skin, 0, 0, 4));
     head.add(block(1.5, 1, 1.5, this.eyes, 4.6, 2, 5), block(1.5, 1, 1.5, this.eyes, 4.6, -2, 5));
-    head.add(block(4, 1, 1.4, this.dark, 4.6, 0, 1.5)); // mouth
+    head.add(block(spitter ? 5 : 4, 1, spitter ? 2.6 : 1.4, this.dark, 4.6, 0, 1.5)); // mouth (a spitter's gapes)
 
     // Arms out in front, from the shoulders.
     const arms: THREE.Group[] = [];
@@ -184,6 +206,6 @@ export class MonsterModels {
 
     if (this.castShadows) root.traverse((o) => (o.castShadow = true));
     this.scene.add(root);
-    return { kind, root, fall, hips: [hips[0], hips[1]], chest, arms: [arms[0], arms[1]], skin, phase: Math.random() * 6, flash: 0, x: 0, y: 0, z: 0, seen: true };
+    return { kind, head, lean, root, fall, hips: [hips[0], hips[1]], chest, arms: [arms[0], arms[1]], skin, phase: Math.random() * 6, flash: 0, x: 0, y: 0, z: 0, seen: true };
   }
 }

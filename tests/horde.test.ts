@@ -6,10 +6,10 @@ import { Bot } from "../src/bots/bot";
 import { applySnapshot, captureSnapshot } from "../src/net/snapshot";
 import { emptyCommand, type PlayerCommand } from "../src/sim/command";
 import type { SimEvent } from "../src/sim/events";
-import { HORDE, runnerShare, waveSize, type MatchRules } from "../src/sim/match";
+import { HORDE, runnerShare, spitterShare, waveSize, type MatchRules } from "../src/sim/match";
 import { MOVE } from "../src/sim/movement";
-import { MONSTERS, isMonsterId } from "../src/sim/monsters";
-import { WEAPONS, weaponIndex } from "../src/sim/weapons";
+import { MONSTERS, isMonsterId, type MonsterState } from "../src/sim/monsters";
+import { SPIT, WEAPONS, weaponIndex } from "../src/sim/weapons";
 import { World, type PlayerState } from "../src/sim/world";
 import { loadTestMap } from "./helpers";
 
@@ -205,5 +205,61 @@ describe("Horde mode", () => {
     expect(fastest).toBeGreaterThan(MOVE.maxSpeed);
     // (Steering in mid-air off a drop can add a little, as it does for you; never a sprint's worth.)
     expect(fastest).toBeLessThan(MOVE.maxSpeed * MOVE.sprintFactor);
+  });
+
+  describe("spitters", () => {
+    /** One spitter (and nothing else) facing you `gap` away across open floor. */
+    function duel(gap: number) {
+      const { world, run } = horde();
+      const me = world.addPlayer(1);
+      place(me, -300, 0);
+      world.match.horde!.nextWaveTick = Infinity; // no waves: just this one
+      const m = (world as unknown as { spawnMonster(k: string): MonsterState }).spawnMonster("spitter");
+      place(m, -300 + gap, 0);
+      return { world, run, me, m };
+    }
+
+    it("join from wave 5, and never more than a fifth of a wave", () => {
+      expect([1, 2, 3, 4].map(spitterShare)).toEqual([0, 0, 0, 0]);
+      expect(spitterShare(5)).toBeGreaterThan(0);
+      expect(spitterShare(30)).toBeLessThanOrEqual(0.2);
+    });
+
+    it("stand off and spit at you, and hit you if you stand still", () => {
+      const { run, me, m } = duel(600);
+      const events = run(8 * 60, () => {
+        me.health = 100;
+        me.protectedUntil = 0;
+        return new Map();
+      });
+      const spitHits = events.filter((e) => e.type === "hit" && e.victim === 1 && e.attacker === m.id);
+      expect(spitHits.length).toBeGreaterThan(0);
+      expect(spitHits.every((e) => e.type === "hit" && e.weapon === null && e.damage === SPIT.damage)).toBe(true);
+      // It kept its distance rather than walking up to you.
+      expect(Math.hypot(m.origin.x - me.origin.x, m.origin.y - me.origin.y)).toBeGreaterThan(MONSTERS.spitter.ranged!.min - 40);
+    });
+
+    it("back off when you get close", () => {
+      const { run, me, m } = duel(120);
+      run(60, () => {
+        me.protectedUntil = 0;
+        return new Map();
+      });
+      expect(Math.hypot(m.origin.x - me.origin.x, m.origin.y - me.origin.y)).toBeGreaterThan(200);
+    });
+
+    it("never hurt other monsters with their spit", () => {
+      const { world, run, me, m } = duel(600);
+      // A shambler standing right in the line of fire.
+      const s = (world as unknown as { spawnMonster(k: string): MonsterState }).spawnMonster("shambler");
+      place(s, 0, 0);
+      const events = run(6 * 60, () => {
+        me.health = 100;
+        me.protectedUntil = 0;
+        place(s, 0, 0); // keep it in the way
+        return new Map();
+      });
+      expect(events.some((e) => e.type === "hit" && e.attacker === m.id && isMonsterId(e.victim))).toBe(false);
+    });
   });
 });

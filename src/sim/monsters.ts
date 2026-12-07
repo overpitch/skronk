@@ -7,11 +7,12 @@
  *
  * Shamblers: slow and weak, but they come in crowds. Runners: fragile, but a
  * little faster than you run (only a sprint gets away), and they join from wave 3.
+ * Spitters: keep their distance and lob slow blobs of spit; from wave 5.
  */
 import type { MoveState } from "./movement";
 import { secondsToTicks } from "./tick";
 
-export type MonsterKind = "shambler" | "runner";
+export type MonsterKind = "shambler" | "runner" | "spitter";
 
 export interface MonsterSpec {
   kind: MonsterKind;
@@ -29,6 +30,8 @@ export interface MonsterSpec {
   cooldownTicks: number;
   /** A swipe's shove, units per second. */
   knockback: number;
+  /** Spitters: the distance they like to spit from (closer, they back off; further, they come in). Its attack is a spit, not a swipe. */
+  ranged: { min: number; max: number } | null;
 }
 
 export const MONSTERS: Record<MonsterKind, MonsterSpec> = {
@@ -42,6 +45,7 @@ export const MONSTERS: Record<MonsterKind, MonsterSpec> = {
     windupTicks: secondsToTicks(0.45),
     cooldownTicks: secondsToTicks(1.1),
     knockback: 180,
+    ranged: null,
   },
   runner: {
     kind: "runner",
@@ -53,6 +57,19 @@ export const MONSTERS: Record<MonsterKind, MonsterSpec> = {
     windupTicks: secondsToTicks(0.25),
     cooldownTicks: secondsToTicks(0.7),
     knockback: 120,
+    ranged: null,
+  },
+  spitter: {
+    kind: "spitter",
+    name: "Spitter",
+    health: 45,
+    speed: 140,
+    reach: 0,
+    damage: 0, // the spit does the damage (SPIT in weapons.ts)
+    windupTicks: secondsToTicks(0.6),
+    cooldownTicks: secondsToTicks(2.4),
+    knockback: 0,
+    ranged: { min: 260, max: 900 },
   },
 };
 
@@ -87,6 +104,8 @@ export interface MonsterCommand {
   forward: number;
   yaw: number;
   jump: boolean;
-  /** Start a swipe (if it can). */
+  /** Start a swipe or a spit (if it can). */
   attack: boolean;
+  /** Spitters: how high to aim (radians, up positive). */
+  pitch?: number;
 }

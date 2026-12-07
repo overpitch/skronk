@@ -8,7 +8,7 @@ import { CollisionWorld, type Tracer } from "./collision";
 import { emptyCommand, type PlayerCommand } from "./command";
 import type { PlayerId, SimEvent } from "./events";
 import { EYE_HEIGHT, MOVE, PLAYER_MAXS, PLAYER_MINS, playerMove, type MoveState } from "./movement";
-import { decideWinner, FREE_PLAY, HORDE, newMatch, runnerShare, SPAWN_PROTECTION_TICKS, SPAWN_RAISE_TICKS, waveSize, type MatchRules, type MatchState } from "./match";
+import { decideWinner, FREE_PLAY, HORDE, newMatch, runnerShare, spitterShare, SPAWN_PROTECTION_TICKS, SPAWN_RAISE_TICKS, waveSize, type MatchRules, type MatchState } from "./match";
 import { CORPSE_TICKS, isMonsterId, MONSTER_ID_BASE, MONSTERS, type MonsterCommand, type MonsterKind, type MonsterState } from "./monsters";
 import { applyPickup, createPickups, PICKUP_HALF_SIZE, type PickupState } from "./pickups";
 import {
@@ -30,7 +30,7 @@ import {
 } from "./portals";
 import { TICK_DT } from "./tick";
 import { segmentVsBox, viewDirection, VITALS, type Projectile } from "./weapon";
-import { pelletOffsets, startingArms, switchWeapon, triggerTick, weaponById, WEAPONS, type Armed, type WeaponSpec, type WeaponId } from "./weapons";
+import { pelletOffsets, shotSpec, SPIT, startingArms, switchWeapon, triggerTick, WEAPONS, type Armed, type WeaponSpec, type WeaponId } from "./weapons";
 
 export { TICK_DT, TICK_RATE } from "./tick";
 export type { PlayerId } from "./events";
@@ -316,7 +316,7 @@ export class World {
       if (!m.alive) continue;
       const spec = MONSTERS[m.kind];
       const cmd = commands.get(m.id);
-      const move: PlayerCommand = { ...emptyCommand(), yaw: cmd?.yaw ?? m.yaw };
+      const move: PlayerCommand = { ...emptyCommand(), yaw: cmd?.yaw ?? m.yaw, pitch: cmd?.pitch ?? 0 };
       // Rooted while a swipe winds up.
       if (cmd && m.windup === 0) {
         // Faster than a run (runners) needs the sprint's higher top speed.
@@ -332,7 +332,10 @@ export class World {
       }
       if (m.attackCooldown > 0) m.attackCooldown--;
       if (m.windup > 0) {
-        if (--m.windup === 0) this.landSwipe(m);
+        if (--m.windup === 0) {
+          if (spec.ranged) this.spit(m);
+          else this.landSwipe(m);
+        }
       } else if (cmd?.attack && m.attackCooldown === 0) {
         m.windup = spec.windupTicks;
         m.attackCooldown = spec.cooldownTicks;
@@ -343,6 +346,21 @@ export class World {
     let kept = 0;
     for (const m of this.monsters) if (m.alive || this.tick - m.diedTick < CORPSE_TICKS) this.monsters[kept++] = m;
     this.monsters.length = kept;
+  }
+
+  /** A spitter's spit leaving its mouth, along where it's aiming. */
+  private spit(m: MonsterState) {
+    const dir = viewDirection(m.yaw, m.pitch, vec3());
+    const mouth = vec3(m.origin.x + dir.x * 18, m.origin.y + dir.y * 18, m.origin.z + EYE_HEIGHT - 4);
+    this.projectiles.push({
+      id: this.nextProjectileId++,
+      owner: m.id,
+      origin: mouth,
+      prevOrigin: clone(mouth),
+      velocity: addScaled(scale(dir, SPIT.speed), vec3(0, 0, 1), SPIT.lob),
+      hops: 0,
+      weapon: "spit",
+    });
   }
 
   /** A swipe landing: the nearest player in front of it and within reach takes it. */
@@ -389,8 +407,9 @@ export class World {
     }
     const alive = this.monsters.filter((m) => m.alive).length;
     if (h.toSpawn > 0 && this.tick >= h.nextSpawnTick && alive < HORDE.maxAlive) {
-      // Which kind: runners make up a growing share of later waves, spread through the wave.
-      const kind: MonsterKind = (hash3(h.wave, h.spawned, 31) % 1000) / 1000 < runnerShare(h.wave) ? "runner" : "shambler";
+      // Which kind: runners and spitters make up a growing share of later waves, spread through the wave.
+      const roll = (hash3(h.wave, h.spawned, 31) % 1000) / 1000;
+      const kind: MonsterKind = roll < runnerShare(h.wave) ? "runner" : roll < runnerShare(h.wave) + spitterShare(h.wave) ? "spitter" : "shambler";
       if (this.spawnMonster(kind)) {
         h.toSpawn--;
         h.spawned++;
@@ -787,7 +806,8 @@ export class World {
         victim = p;
       }
     }
-    for (const m of this.monsters) {
+    // A monster's spit doesn't hit monsters (its own or any other).
+    for (const m of isMonsterId(owner) ? [] : this.monsters) {
       if (!m.alive) continue;
       add(m.origin, PLAYER_MINS, boxMin);
       add(m.origin, PLAYER_MAXS, boxMax);
@@ -828,7 +848,7 @@ export class World {
 
     for (const pr of this.projectiles) {
       copy(pr.prevOrigin, pr.origin);
-      const spec = weaponById(pr.weapon);
+      const spec = shotSpec(pr.weapon);
       // A grenade whose time is up goes off where it is.
       if (pr.fuse !== undefined && this.tick >= pr.fuse) {
         this.explode(pr.owner, spec, clone(pr.origin), null, pr.id);
@@ -945,7 +965,8 @@ export class World {
     }
     const flat = normalize(vec3(dir.x, dir.y, 0));
     const push = vec3(flat.x * spec.knockback * pellets, flat.y * spec.knockback * pellets, spec.lift);
-    this.damage(victim, attacker, amount, pos, push, spec.id, projectile, scale(normalize(dir), -1));
+    // Spit isn't a weapon: hits and kills from it name no weapon (like a swipe).
+    this.damage(victim, attacker, amount, pos, push, spec === SPIT ? null : spec.id, projectile, scale(normalize(dir), -1));
   }
 
   private outsideLevel(v: Vec3): boolean {

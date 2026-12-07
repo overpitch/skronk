@@ -3,7 +3,7 @@
  * The sim never reads these back; dropping them changes nothing about the game.
  */
 import type { Vec3 } from "../math/vec3";
-import type { WeaponId } from "./weapons";
+import type { ShotKind, WeaponId } from "./weapons";
 
 /** A player's id, or a monster's in events that can name either (monster ids start at MONSTER_ID_BASE). */
 export type PlayerId = number;
@@ -23,7 +23,7 @@ export type SimEvent =
   /** A shot went into portal `from` at `pos` and came out of `to` at `exit`. */
   | { type: "shotThroughPortal"; projectile: number; from: number; to: number; pos: Vec3; exit: Vec3 }
   /** A shot hit level geometry (`projectile` -1 for an instant shot or a punch). */
-  | { type: "impact"; projectile: number; owner: PlayerId; weapon: WeaponId; pos: Vec3; normal: Vec3 }
+  | { type: "impact"; projectile: number; owner: PlayerId; weapon: ShotKind; pos: Vec3; normal: Vec3 }
   /**
    * A shot, blast or punch hurt a player. `damage` is before armor, `saved` what armor took of it.
    * A shotgun blast is one hit, all pellets together. `from`: unit direction back the way it came

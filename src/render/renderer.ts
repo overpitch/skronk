@@ -266,6 +266,7 @@ export class GameRenderer {
     const tracers: { head: THREE.Vector3; dir: THREE.Vector3; travelled: number }[] = [];
     const rockets: { id: number; head: THREE.Vector3; dir: THREE.Vector3; travelled: number }[] = [];
     const grenades: { pos: THREE.Vector3; fuseLeft: number }[] = [];
+    const spits: THREE.Vector3[] = [];
     const live = new Set<number>();
     for (const pr of world.projectiles) {
       live.add(pr.id);
@@ -282,11 +283,12 @@ export class GameRenderer {
         travelled = age * Math.hypot(pr.velocity.x, pr.velocity.y, pr.velocity.z);
       }
       if (pr.weapon === "rocketlauncher") rockets.push({ id: pr.id, head, dir, travelled });
+      else if (pr.weapon === "spit") spits.push(head);
       else if (pr.weapon === "grenadelauncher") grenades.push({ pos: head, fuseLeft: Math.max(0, ((pr.fuse ?? world.tick) - world.tick) / 60) });
       else tracers.push({ head, dir, travelled });
     }
     for (const id of this.tracerOffsets.keys()) if (!live.has(id)) this.tracerOffsets.delete(id);
-    this.effects.update(dt, tracers, rockets, grenades);
+    this.effects.update(dt, tracers, rockets, grenades, spits);
 
     // Pickups: hidden while waiting to respawn.
     world.pickups.forEach((pk, i) => {
@@ -387,6 +389,7 @@ export class GameRenderer {
           const pos = new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z);
           const normal = new THREE.Vector3(e.normal.x, e.normal.y, e.normal.z);
           if (e.weapon === "fists") this.effects.dust(pos, normal);
+          else if (e.weapon === "spit") this.effects.splash(pos, normal, 0x9cff3a, 18);
           else this.effects.wallImpact(pos, normal);
           break;
         }

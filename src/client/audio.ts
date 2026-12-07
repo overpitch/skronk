@@ -68,7 +68,8 @@ export class Sfx {
         }
         case "monsterAttack": {
           const m = this.monsterAt(e.monster);
-          if (m) this.snarl(...at(m.pos), m.runner ? 1.8 : 1);
+          if (m?.kind === "spitter") this.hork(...at(m.pos));
+          else if (m) this.snarl(...at(m.pos), m.kind === "runner" ? 1.8 : 1);
           break;
         }
         case "bounce":
@@ -87,7 +88,8 @@ export class Sfx {
           if (e.player === localId) this.tone("square", 2200, 2000, 0.015, 0.12);
           break;
         case "impact":
-          this.impact(...at(e.pos));
+          if (e.weapon === "spit") this.splat(...at(e.pos));
+          else this.impact(...at(e.pos));
           break;
         case "hit":
           if (e.weapon === "fists") this.thud(...at(e.pos));
@@ -178,7 +180,7 @@ export class Sfx {
     }
     // The horde: where each monster is (for their snarls), and the odd groan from one near you.
     this.monsterSpots.clear();
-    for (const m of world.monsters) if (m.alive) this.monsterSpots.set(m.id, { pos: m.origin, runner: m.kind === "runner" });
+    for (const m of world.monsters) if (m.alive) this.monsterSpots.set(m.id, { pos: m.origin, kind: m.kind });
     this.groanTime -= dt;
     if (this.groanTime <= 0 && this.monsterSpots.size > 0) {
       this.groanTime = 0.6 + Math.random() * 1.2;
@@ -381,9 +383,9 @@ export class Sfx {
   }
 
   /** Where each monster is, for its sounds (set each frame by movement()). */
-  private monsterSpots = new Map<number, { pos: Vec3; runner: boolean }>();
+  private monsterSpots = new Map<number, { pos: Vec3; kind: string }>();
   private groanTime = 0;
-  private monsterAt(id: number): { pos: Vec3; runner: boolean } | undefined {
+  private monsterAt(id: number): { pos: Vec3; kind: string } | undefined {
     return this.monsterSpots.get(id);
   }
 
@@ -393,6 +395,20 @@ export class Sfx {
     const dest = this.out(gain, pan);
     this.drop(dest, 150 * pitch, 90 * pitch, 0.35 / pitch, 0.5, "sawtooth");
     this.noiseBurst(dest, "bandpass", 600 * pitch, 300 * pitch, 0.3 / pitch, 0.4, 3);
+  }
+
+  /** A spitter drawing up and spitting: a wet gurgle and a hork. */
+  private hork(gain: number, pan: number) {
+    if (gain <= 0.01) return;
+    const dest = this.out(gain, pan);
+    this.noiseBurst(dest, "bandpass", 300, 900, 0.45, 0.5, 4);
+    this.drop(dest, 260, 120, 0.25, 0.4, "sawtooth");
+  }
+
+  /** Spit landing: a wet slap. */
+  private splat(gain: number, pan: number) {
+    if (gain <= 0.01) return;
+    this.noiseBurst(this.out(gain, pan), "lowpass", 1800, 300, 0.12, 0.7, 1.2);
   }
 
   /** A monster groaning, now and then: low, wavering. */

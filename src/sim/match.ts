@@ -40,6 +40,9 @@ export const waveSize = (n: number) => 4 + 3 * (n - 1);
 /** Share of wave `n` that are runners: none for the first two waves, then a few more each wave, up to 40%. */
 export const runnerShare = (n: number) => (n < 3 ? 0 : Math.min(0.4, 0.1 * (n - 2)));
 
+/** Share of wave `n` that are spitters: from wave 5, up to 20%. */
+export const spitterShare = (n: number) => (n < 5 ? 0 : Math.min(0.2, 0.05 * (n - 4)));
+
 export interface HordeState {
   /** Current wave (0 before the first). */
   wave: number;

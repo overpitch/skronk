@@ -21,6 +21,7 @@ const SMOKE_SECONDS = 0.9;
 const SMOKE_SPACING = 18;
 const MAX_BLASTS = 8;
 const MAX_GRENADES = 24;
+const MAX_SPITS = 24;
 const BLAST_SECONDS = 0.4;
 
 /** What the effects can do; the quality mode switches the costly parts. */
@@ -78,6 +79,8 @@ export class Effects {
   private smokeFrom = new Map<number, THREE.Vector3>();
   /** Grenades: a dark ball with a blinking light. */
   private grenades: { ball: THREE.Mesh; blink: THREE.Sprite }[] = [];
+  /** Spitters' spit: a glowing green blob. */
+  private spits: THREE.Sprite[] = [];
   /** Fireballs. */
   private blasts: { sprite: THREE.Sprite; life: number; size: number }[] = [];
   private blastCursor = 0;
@@ -182,6 +185,15 @@ export class Effects {
       ball.frustumCulled = blink.frustumCulled = false;
       scene.add(ball, blink);
       this.grenades.push({ ball, blink });
+    }
+    const spitTex = radialTexture("rgba(230,255,140,1)", "rgba(110,200,40,0)");
+    for (let i = 0; i < MAX_SPITS; i++) {
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: spitTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      sprite.scale.setScalar(13);
+      sprite.visible = false;
+      sprite.frustumCulled = false;
+      scene.add(sprite);
+      this.spits.push(sprite);
     }
     const fireTex = radialTexture("rgba(255,245,210,1)", "rgba(255,90,20,0)");
     for (let i = 0; i < MAX_BLASTS; i++) {
@@ -298,7 +310,15 @@ export class Effects {
     tracers: { head: THREE.Vector3; dir: THREE.Vector3; travelled: number }[],
     rockets: { id: number; head: THREE.Vector3; dir: THREE.Vector3; travelled: number }[] = [],
     grenades: { pos: THREE.Vector3; fuseLeft: number }[] = [],
+    spits: THREE.Vector3[] = [],
   ) {
+    for (let i = 0; i < MAX_SPITS; i++) {
+      const sp = this.spits[i];
+      sp.visible = !!spits[i];
+      if (!spits[i]) continue;
+      sp.position.copy(spits[i]);
+      sp.material.rotation += dt * 6;
+    }
     for (let i = 0; i < MAX_GRENADES; i++) {
       const g = this.grenades[i];
       const t = grenades[i];

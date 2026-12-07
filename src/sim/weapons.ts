@@ -197,6 +197,30 @@ export function weaponIndex(id: string): number {
 
 export const weaponById = (id: WeaponId): WeaponSpec => WEAPONS[weaponIndex(id)];
 
+/** What a projectile came from: a weapon, or a spitter's spit (Horde mode). */
+export type ShotKind = WeaponId | "spit";
+
+/**
+ * A spitter's spit: a slow, arcing blob you can see coming and step aside from. It
+ * hurts on a direct hit only, and not other monsters. Not a weapon anyone holds.
+ */
+export const SPIT: WeaponSpec = {
+  ...base,
+  id: "spit" as WeaponId,
+  name: "Spit",
+  shot: "projectile",
+  fireTicks: 0,
+  damage: 15,
+  speed: 650,
+  radius: 5,
+  gravity: 500,
+  lob: 120,
+  ammoPerShot: 0,
+  maxAmmo: 0,
+};
+
+export const shotSpec = (kind: ShotKind): WeaponSpec => (kind === "spit" ? SPIT : weaponById(kind));
+
 /** The machine gun, for code and tests about "the gun" (the one you spawn holding). */
 export const WEAPON = WEAPONS[MACHINE_GUN];
 
