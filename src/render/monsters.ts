@@ -1,6 +1,7 @@
 /**
  * Monster bodies (Horde mode). The shambler: a hunched, grey-green figure in
- * torn clothes, arms reaching forward. It shuffles towards you, rears back and
+ * torn clothes, arms reaching forward. The runner: lean and red-grey, bent low
+ * and sprinting, arms pumping. It shuffles towards you, rears back and
  * swipes (the wind-up shows, so you can step away), falls forward when killed
  * and sinks into the floor before the corpse goes.
  *
@@ -10,19 +11,20 @@
  */
 import * as THREE from "three";
 import { MOVE, PLAYER_MINS } from "../sim/movement";
-import { CORPSE_TICKS, MONSTERS, type MonsterState } from "../sim/monsters";
+import { CORPSE_TICKS, MONSTERS, type MonsterKind, type MonsterState } from "../sim/monsters";
 import { TICK_RATE } from "../sim/tick";
 
 const FEET = PLAYER_MINS.z;
-const SKIN = 0x7d8a63;
+const SKIN: Record<MonsterKind, number> = { shambler: 0x7d8a63, runner: 0x8e5c52 };
 const CLOTH = 0x5a4a3a;
 const DARK = 0x2a2620;
 const EYES = 0xffd24a;
 const HIT_FLASH_SECONDS = 0.12;
-/** A shuffle: short, slow strides. */
-const STRIDE = 60;
+/** Ground covered per stride: a shambler shuffles, a runner bounds. */
+const STRIDE: Record<MonsterKind, number> = { shambler: 60, runner: 110 };
 
 interface Body {
+  kind: MonsterKind;
   root: THREE.Group;
   fall: THREE.Group;
   hips: [THREE.Group, THREE.Group];
@@ -55,7 +57,7 @@ export class MonsterModels {
     for (const b of this.bodies.values()) b.seen = false;
     for (const m of monsters) {
       let b = this.bodies.get(m.id);
-      if (!b) this.bodies.set(m.id, (b = this.build()));
+      if (!b) this.bodies.set(m.id, (b = this.build(m.kind)));
       b.seen = true;
       b.x = m.prevOrigin.x + (m.origin.x - m.prevOrigin.x) * alpha;
       b.y = m.prevOrigin.y + (m.origin.y - m.prevOrigin.y) * alpha;
@@ -93,8 +95,9 @@ export class MonsterModels {
     b.fall.rotation.y = 0;
     b.fall.position.z = FEET;
     const speed = Math.hypot(m.velocity.x, m.velocity.y);
-    b.phase += (speed * dt * Math.PI * 2) / STRIDE;
-    const swing = Math.min(1, speed / (MOVE.maxSpeed * 0.3)) * 0.45;
+    const runner = b.kind === "runner";
+    b.phase += (speed * dt * Math.PI * 2) / STRIDE[b.kind];
+    const swing = Math.min(1, speed / (MOVE.maxSpeed * (runner ? 0.9 : 0.3))) * (runner ? 0.9 : 0.45);
     for (let i = 0; i < 2; i++) b.hips[i].rotation.y = -Math.sin(b.phase + i * Math.PI) * swing;
     // A lurch from side to side as it shuffles.
     b.chest.rotation.x = Math.sin(b.phase) * 0.08;
@@ -102,14 +105,18 @@ export class MonsterModels {
     const spec = MONSTERS[m.kind];
     const wind = m.windup > 0 ? 1 - m.windup / spec.windupTicks : 0;
     for (let i = 0; i < 2; i++) {
-      const reach = -1.35 + Math.sin(b.phase * 0.5 + i) * 0.08;
-      b.arms[i].rotation.y = m.windup > 0 ? reach - Math.sin(wind * Math.PI) * 1.6 : reach;
+      // Shamblers reach out in front; runners pump their arms, opposite to their legs.
+      const reach = runner ? -0.3 + Math.sin(b.phase + i * Math.PI) * 0.9 * swing : -1.35 + Math.sin(b.phase * 0.5 + i) * 0.08;
+      b.arms[i].rotation.y = m.windup > 0 ? -1.35 - Math.sin(wind * Math.PI) * 1.6 : reach;
     }
   }
 
-  private build(): Body {
+  private build(kind: MonsterKind): Body {
     const d = this.detailed;
-    const skin = new THREE.MeshLambertMaterial({ color: SKIN, emissive: 0xffffff, emissiveIntensity: 0 });
+    const runner = kind === "runner";
+    const skin = new THREE.MeshLambertMaterial({ color: SKIN[kind], emissive: 0xffffff, emissiveIntensity: 0 });
+    // Runners are leaner: thinner limbs and body.
+    const thin = runner ? 0.75 : 1;
     const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0) => {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(x, y, z);
@@ -139,18 +146,18 @@ export class MonsterModels {
       const hip = new THREE.Group();
       hip.position.set(0, side * 5, FEET + 25);
       inner.add(hip);
-      hip.add(limb(25, 3, side > 0 ? this.cloth : skin));
+      hip.add(limb(25, 3 * thin, side > 0 && !runner ? this.cloth : skin));
       hip.add(block(5, 8, 3, this.dark, 2, 0, -24)); // foot
       hips.push(hip);
     }
     inner.add(block(14, 9, 7, this.cloth, 0, 0, FEET + 27)); // hips and rags
 
-    // Torso, hunched well forward.
+    // Torso, hunched well forward (a runner further still, bent low to sprint).
     const chest = new THREE.Group();
     chest.position.z = FEET + 30;
-    chest.rotation.y = 0.45;
+    chest.rotation.y = runner ? 0.85 : 0.45;
     inner.add(chest);
-    chest.add(block(16, 10, 18, d ? this.cloth : skin, 0, 0, 9));
+    chest.add(block(16 * thin, 10 * thin, 18, d && !runner ? this.cloth : skin, 0, 0, 9));
     if (d) {
       chest.add(block(15, 10.4, 6, skin, 0, 0, 16)); // bare shoulders above the torn shirt
       chest.add(block(4, 10.6, 9, skin, 1, 3, 6)); // a rip in the shirt
@@ -170,13 +177,13 @@ export class MonsterModels {
       const arm = new THREE.Group();
       arm.position.set(0, side * 9.5, 16);
       chest.add(arm);
-      arm.add(limb(24, 2.4, skin));
+      arm.add(limb(24, 2.4 * thin, skin));
       arm.add(block(3.5, 3.5, 4, skin, 0, 0, -25)); // hand
       arms.push(arm);
     }
 
     if (this.castShadows) root.traverse((o) => (o.castShadow = true));
     this.scene.add(root);
-    return { root, fall, hips: [hips[0], hips[1]], chest, arms: [arms[0], arms[1]], skin, phase: Math.random() * 6, flash: 0, x: 0, y: 0, z: 0, seen: true };
+    return { kind, root, fall, hips: [hips[0], hips[1]], chest, arms: [arms[0], arms[1]], skin, phase: Math.random() * 6, flash: 0, x: 0, y: 0, z: 0, seen: true };
   }
 }

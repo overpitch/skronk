@@ -37,11 +37,15 @@ export const HORDE = {
 /** Monsters in wave `n` (1-based). */
 export const waveSize = (n: number) => 4 + 3 * (n - 1);
 
+/** Share of wave `n` that are runners: none for the first two waves, then a few more each wave, up to 40%. */
+export const runnerShare = (n: number) => (n < 3 ? 0 : Math.min(0.4, 0.1 * (n - 2)));
+
 export interface HordeState {
   /** Current wave (0 before the first). */
   wave: number;
-  /** Monsters this wave still has to send. */
+  /** Monsters this wave still has to send, and how many it has sent. */
   toSpawn: number;
+  spawned: number;
   nextSpawnTick: number;
   /** Between waves: when the next one starts (0 while a wave is on). */
   nextWaveTick: number;
@@ -71,7 +75,7 @@ export const SPAWN_PROTECTION_TICKS = secondsToTicks(2);
 export const SPAWN_RAISE_TICKS = secondsToTicks(0.3);
 
 export function newMatch(rules: MatchRules, tick: number): MatchState {
-  const horde = rules.mode === "horde" ? { wave: 0, toSpawn: 0, nextSpawnTick: 0, nextWaveTick: tick + HORDE.firstWaveTicks } : null;
+  const horde = rules.mode === "horde" ? { wave: 0, toSpawn: 0, spawned: 0, nextSpawnTick: 0, nextWaveTick: tick + HORDE.firstWaveTicks } : null;
   return { rules: { ...rules }, phase: "playing", startTick: tick, endTick: 0, winner: null, suddenDeath: false, horde };
 }
 

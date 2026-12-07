@@ -5,12 +5,13 @@
  * MonsterDirector (src/bots/monsterDirector.ts); the sim never decides where
  * they go.
  *
- * First type: the shambler. Slow and weak, but they come in crowds.
+ * Shamblers: slow and weak, but they come in crowds. Runners: fragile, but a
+ * little faster than you run (only a sprint gets away), and they join from wave 3.
  */
 import type { MoveState } from "./movement";
 import { secondsToTicks } from "./tick";
 
-export type MonsterKind = "shambler";
+export type MonsterKind = "shambler" | "runner";
 
 export interface MonsterSpec {
   kind: MonsterKind;
@@ -41,6 +42,17 @@ export const MONSTERS: Record<MonsterKind, MonsterSpec> = {
     windupTicks: secondsToTicks(0.45),
     cooldownTicks: secondsToTicks(1.1),
     knockback: 180,
+  },
+  runner: {
+    kind: "runner",
+    name: "Runner",
+    health: 30,
+    speed: 360,
+    reach: 26,
+    damage: 10,
+    windupTicks: secondsToTicks(0.25),
+    cooldownTicks: secondsToTicks(0.7),
+    knockback: 120,
   },
 };
 

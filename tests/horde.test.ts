@@ -6,7 +6,8 @@ import { Bot } from "../src/bots/bot";
 import { applySnapshot, captureSnapshot } from "../src/net/snapshot";
 import { emptyCommand, type PlayerCommand } from "../src/sim/command";
 import type { SimEvent } from "../src/sim/events";
-import { HORDE, waveSize, type MatchRules } from "../src/sim/match";
+import { HORDE, runnerShare, waveSize, type MatchRules } from "../src/sim/match";
+import { MOVE } from "../src/sim/movement";
 import { MONSTERS, isMonsterId } from "../src/sim/monsters";
 import { WEAPONS, weaponIndex } from "../src/sim/weapons";
 import { World, type PlayerState } from "../src/sim/world";
@@ -168,5 +169,41 @@ describe("Horde mode", () => {
     const botKills = hits.filter((e) => e.type === "kill" && e.attacker === 2 && isMonsterId(e.victim));
     expect(botKills.length).toBeGreaterThan(0);
     expect(hits.some((e) => e.type === "hit" && e.attacker === 2 && !isMonsterId(e.victim))).toBe(false);
+  });
+
+  it("sends runners from wave 3: faster than you run, slower than your sprint, and quick to drop", () => {
+    expect(runnerShare(1)).toBe(0);
+    expect(runnerShare(2)).toBe(0);
+    expect(runnerShare(3)).toBeGreaterThan(0);
+    expect(runnerShare(20)).toBeLessThanOrEqual(0.4);
+    const spec = MONSTERS.runner;
+    expect(spec.speed).toBeGreaterThan(MOVE.maxSpeed);
+    expect(spec.speed).toBeLessThan(MOVE.maxSpeed * MOVE.sprintFactor);
+    expect(spec.health).toBeLessThan(MONSTERS.shambler.health);
+
+    // A late wave has some in it; a runner chasing you gets up to its speed.
+    const { world, run } = horde();
+    const me = world.addPlayer(1);
+    place(me, 0, 0);
+    world.match.horde!.wave = 7;
+    world.match.horde!.nextWaveTick = world.tick + 1;
+    run(2 + HORDE.spawnEveryTicks * waveSize(8), () => {
+      me.health = 100;
+      return new Map();
+    });
+    const runners = world.monsters.filter((m) => m.kind === "runner");
+    expect(runners.length).toBeGreaterThan(0);
+    expect(world.monsters.some((m) => m.kind === "shambler")).toBe(true);
+    let fastest = 0;
+    for (let t = 0; t < 90; t++) {
+      run(1, () => {
+        me.health = 100;
+        return new Map();
+      });
+      for (const m of world.monsters) if (m.kind === "runner" && m.alive) fastest = Math.max(fastest, Math.hypot(m.velocity.x, m.velocity.y));
+    }
+    expect(fastest).toBeGreaterThan(MOVE.maxSpeed);
+    // (Steering in mid-air off a drop can add a little, as it does for you; never a sprint's worth.)
+    expect(fastest).toBeLessThan(MOVE.maxSpeed * MOVE.sprintFactor);
   });
 });

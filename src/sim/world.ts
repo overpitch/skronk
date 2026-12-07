@@ -8,7 +8,7 @@ import { CollisionWorld, type Tracer } from "./collision";
 import { emptyCommand, type PlayerCommand } from "./command";
 import type { PlayerId, SimEvent } from "./events";
 import { EYE_HEIGHT, MOVE, PLAYER_MAXS, PLAYER_MINS, playerMove, type MoveState } from "./movement";
-import { decideWinner, FREE_PLAY, HORDE, newMatch, SPAWN_PROTECTION_TICKS, SPAWN_RAISE_TICKS, waveSize, type MatchRules, type MatchState } from "./match";
+import { decideWinner, FREE_PLAY, HORDE, newMatch, runnerShare, SPAWN_PROTECTION_TICKS, SPAWN_RAISE_TICKS, waveSize, type MatchRules, type MatchState } from "./match";
 import { CORPSE_TICKS, isMonsterId, MONSTER_ID_BASE, MONSTERS, type MonsterCommand, type MonsterKind, type MonsterState } from "./monsters";
 import { applyPickup, createPickups, PICKUP_HALF_SIZE, type PickupState } from "./pickups";
 import {
@@ -319,7 +319,10 @@ export class World {
       const move: PlayerCommand = { ...emptyCommand(), yaw: cmd?.yaw ?? m.yaw };
       // Rooted while a swipe winds up.
       if (cmd && m.windup === 0) {
-        move.forward = Math.max(0, Math.min(1, cmd.forward)) * (spec.speed / MOVE.maxSpeed);
+        // Faster than a run (runners) needs the sprint's higher top speed.
+        const top = spec.speed > MOVE.maxSpeed ? MOVE.maxSpeed * MOVE.sprintFactor : MOVE.maxSpeed;
+        move.forward = Math.max(0, Math.min(1, cmd.forward)) * (spec.speed / top);
+        move.sprint = spec.speed > MOVE.maxSpeed;
         move.jump = cmd.jump;
       }
       this.movePlayer(m as unknown as PlayerState, move);
@@ -378,6 +381,7 @@ export class World {
       if (this.tick < h.nextWaveTick) return;
       h.wave++;
       h.toSpawn = waveSize(h.wave);
+      h.spawned = 0;
       h.nextWaveTick = 0;
       h.nextSpawnTick = this.tick;
       for (const p of [...this.players.values()].sort((a, b) => a.id - b.id)) if (!p.alive) this.respawn(p);
@@ -385,7 +389,12 @@ export class World {
     }
     const alive = this.monsters.filter((m) => m.alive).length;
     if (h.toSpawn > 0 && this.tick >= h.nextSpawnTick && alive < HORDE.maxAlive) {
-      if (this.spawnMonster("shambler")) h.toSpawn--;
+      // Which kind: runners make up a growing share of later waves, spread through the wave.
+      const kind: MonsterKind = (hash3(h.wave, h.spawned, 31) % 1000) / 1000 < runnerShare(h.wave) ? "runner" : "shambler";
+      if (this.spawnMonster(kind)) {
+        h.toSpawn--;
+        h.spawned++;
+      }
       h.nextSpawnTick = this.tick + HORDE.spawnEveryTicks;
     }
     if (h.toSpawn === 0 && alive === 0 && !this.monsters.some((m) => m.alive)) {

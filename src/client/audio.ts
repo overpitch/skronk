@@ -68,7 +68,7 @@ export class Sfx {
         }
         case "monsterAttack": {
           const m = this.monsterAt(e.monster);
-          if (m) this.snarl(...at(m));
+          if (m) this.snarl(...at(m.pos), m.runner ? 1.8 : 1);
           break;
         }
         case "bounce":
@@ -178,11 +178,11 @@ export class Sfx {
     }
     // The horde: where each monster is (for their snarls), and the odd groan from one near you.
     this.monsterSpots.clear();
-    for (const m of world.monsters) if (m.alive) this.monsterSpots.set(m.id, m.origin);
+    for (const m of world.monsters) if (m.alive) this.monsterSpots.set(m.id, { pos: m.origin, runner: m.kind === "runner" });
     this.groanTime -= dt;
     if (this.groanTime <= 0 && this.monsterSpots.size > 0) {
       this.groanTime = 0.6 + Math.random() * 1.2;
-      const near = [...this.monsterSpots.values()].filter((p) => Math.hypot(p.x - ear.x, p.y - ear.y) < 1200);
+      const near = [...this.monsterSpots.values()].map((m) => m.pos).filter((p) => Math.hypot(p.x - ear.x, p.y - ear.y) < 1200);
       if (near.length) this.groan(...this.place(near[Math.floor(Math.random() * near.length)], ear, yaw));
     }
     const me = world.players.get(localId);
@@ -381,18 +381,18 @@ export class Sfx {
   }
 
   /** Where each monster is, for its sounds (set each frame by movement()). */
-  private monsterSpots = new Map<number, Vec3>();
+  private monsterSpots = new Map<number, { pos: Vec3; runner: boolean }>();
   private groanTime = 0;
-  private monsterAt(id: number): Vec3 | undefined {
+  private monsterAt(id: number): { pos: Vec3; runner: boolean } | undefined {
     return this.monsterSpots.get(id);
   }
 
-  /** A monster winding up a swipe: a rough snarl. */
-  private snarl(gain: number, pan: number) {
+  /** A monster winding up a swipe: a rough snarl (higher and sharper from a runner). */
+  private snarl(gain: number, pan: number, pitch = 1) {
     if (gain <= 0.01) return;
     const dest = this.out(gain, pan);
-    this.drop(dest, 150, 90, 0.35, 0.5, "sawtooth");
-    this.noiseBurst(dest, "bandpass", 600, 300, 0.3, 0.4, 3);
+    this.drop(dest, 150 * pitch, 90 * pitch, 0.35 / pitch, 0.5, "sawtooth");
+    this.noiseBurst(dest, "bandpass", 600 * pitch, 300 * pitch, 0.3 / pitch, 0.4, 3);
   }
 
   /** A monster groaning, now and then: low, wavering. */
