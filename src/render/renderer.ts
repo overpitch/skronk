@@ -18,6 +18,7 @@ import { TextureLibrary } from "./textures";
 import { ViewModel } from "./viewmodel";
 import { visibleSurfaces } from "../level/visibleSurfaces";
 import { surfaceLook } from "./materials";
+import type { RigAsset } from "./rigs";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -406,6 +407,11 @@ export class GameRenderer {
     this.renderer.render(this.scene, this.camera);
     this.renderer.clearDepth();
     this.renderer.render(this.viewModel.scene, this.viewModel.camera);
+  }
+
+  /** Rigged player models (a trial): every body uses this model from now on. */
+  useRig(asset: RigAsset | null) {
+    this.players.useRig(asset);
   }
 
   /** Debug overlay: coloured line segments (pairs of points), drawn through walls. Replaces any earlier set. */

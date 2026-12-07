@@ -1,4 +1,5 @@
 import maps from "virtual:maps";
+import { RIGS, loadRig } from "./render/rigs";
 import { buildNavGraph, type NavGraph } from "./bots/nav";
 import { Bot } from "./bots/bot";
 import { personalityFor } from "./bots/personality";
@@ -178,8 +179,15 @@ async function start() {
   renderer.loadLevel(level);
   if (nav && navDebug) renderer.setDebugLines(...navLines(nav));
   window.addEventListener("resize", () => renderer.resize());
-  // Dev server only: a handle for poking at the renderer from the console (effects, looks).
-  if (import.meta.env.DEV) (window as unknown as { skronk: unknown }).skronk = { renderer };
+  // Trial: rigged player models (`?rig=robot`).
+  const rigName = params.get("rig");
+  if (rigName && RIGS[rigName]) {
+    loadRig(RIGS[rigName], assets)
+      .then((asset) => renderer.useRig(asset))
+      .catch((err) => console.error("rig failed to load", err));
+  }
+  // Dev server only: handles for poking at the renderer and world from the console (effects, looks).
+  if (import.meta.env.DEV) (window as unknown as { skronk: unknown }).skronk = { renderer, world };
 
   const input = new LocalInput(canvas);
   input.yaw = me.yaw;

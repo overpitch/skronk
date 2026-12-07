@@ -14,6 +14,8 @@
  */
 import * as THREE from "three";
 import { brighten } from "./glow";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { reach, rotateBoneWorld, type RigAsset } from "./rigs";
 import type { PlayerId } from "../sim/events";
 import { MOVE, PLAYER_MINS } from "../sim/movement";
 import type { WeaponId } from "../sim/weapons";
@@ -88,7 +90,31 @@ interface Body {
   deadFor: number;
   /** Clock for the spawn protection shimmer. */
   shimmer: number;
+  /** The rigged model, when one is in use (else the body is built from shapes). */
+  rig: RiggedBody | null;
 }
+
+/** A player's copy of the rigged model: its animations and the bones the game bends. */
+interface RiggedBody {
+  model: THREE.Object3D;
+  mixer: THREE.AnimationMixer;
+  idle: THREE.AnimationAction;
+  walk: THREE.AnimationAction;
+  run: THREE.AnimationAction;
+  jump: THREE.AnimationAction;
+  death: THREE.AnimationAction;
+  spine: THREE.Object3D;
+  head: THREE.Object3D;
+  rightArm: THREE.Object3D[];
+  leftArm: THREE.Object3D[];
+  /** This player's materials (tinted, and lit up by hits and spawn protection). */
+  mats: (THREE.MeshStandardMaterial | THREE.MeshLambertMaterial)[];
+  dead: boolean;
+}
+
+/** Where the hands hold the gun, in the gun's space (as the built body's arms do). */
+const RIGHT_GRIP = new THREE.Vector3(10, -3.5, -6);
+const LEFT_GRIP = new THREE.Vector3(20, -2, -6.5);
 
 const Z = new THREE.Vector3(0, 0, 1);
 
@@ -125,6 +151,18 @@ export class PlayerModels {
     for (const m of [this.visorMat, this.railMat, this.goldMat, this.redGlowMat, this.violetMat, this.limeMat]) brighten(m, k);
   }
 
+  private rigAsset: RigAsset | null = null;
+
+  /** Use a rigged model for every body from now on (null: back to the built ones). */
+  useRig(asset: RigAsset | null) {
+    this.rigAsset = asset;
+    for (const [id, b] of this.bodies) {
+      this.scene.remove(b.root);
+      b.bodyMat.dispose();
+      this.bodies.delete(id);
+    }
+  }
+
   /** Make sure a body exists for each id in `ids`, and remove the rest. */
   sync(ids: Iterable<PlayerId>, teamOf: (id: PlayerId) => number) {
     const keep = new Set(ids);
@@ -135,7 +173,7 @@ export class PlayerModels {
       this.bodies.delete(id);
     }
     for (const id of keep) {
-      if (!this.bodies.has(id)) this.bodies.set(id, this.build(id, teamOf(id)));
+      if (!this.bodies.has(id)) this.bodies.set(id, this.withRig(this.build(id, teamOf(id))));
     }
   }
 
@@ -175,6 +213,11 @@ export class PlayerModels {
     b.shimmer += dt;
     const glow = s.shielded && s.alive ? 0.3 + 0.2 * Math.sin(b.shimmer * 14) : 0;
     b.bodyMat.emissiveIntensity = Math.max(glow, (b.flash / HIT_FLASH_SECONDS) * 0.8);
+    if (b.rig) {
+      for (const m of b.rig.mats) m.emissiveIntensity = b.bodyMat.emissiveIntensity * 0.6;
+      this.animateRig(b, b.rig, dt);
+      return;
+    }
 
     // Fragged: topple backwards and lie there until the respawn.
     if (!s.alive) {
@@ -422,8 +465,170 @@ export class PlayerModels {
       recoil: 0,
       deadFor: -1,
       shimmer: 0,
+      rig: null,
     };
   }
+
+  /**
+   * With a rigged model in use: the built body is hidden (all but the gun) and the
+   * model stands in its place, with the gun at the model's shoulder height.
+   */
+  private withRig(b: Body): Body {
+    const asset = this.rigAsset;
+    if (!asset) return b;
+    const def = asset.def;
+    b.root.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh) return;
+      let inGun = false;
+      for (let q: THREE.Object3D | null = o; q; q = q.parent) if (q === b.gun) inGun = true;
+      if (!inGun) o.visible = false;
+    });
+    const model = cloneSkinned(asset.scene);
+    const mats: RiggedBody["mats"] = [];
+    const swapped = new Map<THREE.Material, RiggedBody["mats"][number]>();
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      // Skinned parts move away from their bounds, so always draw them; rigid parts cull as usual.
+      if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) mesh.frustumCulled = false;
+      if (this.castShadows) mesh.castShadow = true;
+      const old = mesh.material as THREE.MeshStandardMaterial;
+      let m = swapped.get(old);
+      if (!m) {
+        // Each player gets their own copy (their colour, their hit flash); Light draws them plain lit.
+        m = this.detailed ? old.clone() : new THREE.MeshLambertMaterial({ color: old.color, map: old.map });
+        if (old.name === def.tint) m.color.copy(b.bodyMat.color);
+        m.emissive = new THREE.Color(0xffffff);
+        m.emissiveIntensity = 0;
+        swapped.set(old, m);
+        mats.push(m);
+      }
+      mesh.material = m;
+    });
+    b.fall.add(model);
+    // three drops dots from glTF node names (UpperArm.R becomes UpperArmR).
+    const bone = (name: string) => {
+      const found = model.getObjectByName(name) ?? model.getObjectByName(name.replace(/[.]/g, ""));
+      if (!found) throw new Error(`rig ${def.file}: no bone ${name}`);
+      return found;
+    };
+    const mixer = new THREE.AnimationMixer(model);
+    const action = (name: string) => {
+      const clip = THREE.AnimationClip.findByName(asset.clips, name);
+      if (!clip) throw new Error(`rig ${def.file}: no clip ${name}`);
+      const a = mixer.clipAction(clip);
+      a.setEffectiveWeight(0);
+      a.play();
+      return a;
+    };
+    const rig: RiggedBody = {
+      model,
+      mixer,
+      idle: action(def.clips.idle),
+      walk: action(def.clips.walk),
+      run: action(def.clips.run),
+      jump: action(def.clips.jump),
+      death: action(def.clips.death),
+      spine: bone(def.bones.spine),
+      head: bone(def.bones.head),
+      rightArm: def.bones.rightArm.map(bone),
+      leftArm: def.bones.leftArm.map(bone),
+      mats,
+      dead: false,
+    };
+    rig.jump.paused = true;
+    rig.death.setLoop(THREE.LoopOnce, 1);
+    rig.death.clampWhenFinished = true;
+    // The gun sits at the model's shoulders.
+    b.root.updateMatrixWorld(true);
+    const shoulder = rig.rightArm[0].getWorldPosition(new THREE.Vector3());
+    b.aim.parent!.worldToLocal(shoulder);
+    b.aim.position.z = shoulder.z;
+    b.rig = rig;
+    return b;
+  }
+
+  private animateRig(b: Body, r: RiggedBody, dt: number) {
+    const s = b.state;
+    const def = this.rigAsset!.def;
+    const set = (a: THREE.AnimationAction, w: number) => a.setEffectiveWeight(w);
+    if (!s.alive) {
+      if (!r.dead) {
+        r.dead = true;
+        for (const a of [r.idle, r.walk, r.run, r.jump]) set(a, 0);
+        r.death.reset();
+        set(r.death, 1);
+        r.death.play();
+      }
+      b.gun.visible = false;
+      r.model.rotation.z = 0;
+      r.mixer.update(dt);
+      return;
+    }
+    if (r.dead) {
+      r.dead = false;
+      set(r.death, 0);
+    }
+    b.gun.visible = true;
+
+    // Which way and how fast they're going, relative to where they face.
+    const c = Math.cos(s.yaw);
+    const sn = Math.sin(s.yaw);
+    const forward = s.vx * c + s.vy * sn;
+    const left = -s.vx * sn + s.vy * c;
+    const speed = Math.hypot(forward, left);
+    let angle = Math.atan2(left, forward);
+    let dir = 1;
+    if (Math.abs(angle) > Math.PI / 2) {
+      angle -= Math.sign(angle) * Math.PI; // backwards: face forward, play the steps in reverse
+      dir = -1;
+    }
+    const ease = 1 - Math.exp(-12 * dt);
+    b.legAngle += ((speed > 20 ? angle : 0) - b.legAngle) * ease;
+    b.air += ((s.onGround ? 0 : 1) - b.air) * ease;
+
+    // Blend idle, walk and run by speed; the jump pose while in the air.
+    const moving = Math.min(1, speed / (def.walkSpeed * 0.6));
+    const t = Math.max(0, Math.min(1, (speed - def.walkSpeed) / (def.runSpeed - def.walkSpeed)));
+    const ground = 1 - b.air;
+    set(r.idle, (1 - moving) * ground);
+    set(r.walk, moving * (1 - t) * ground);
+    set(r.run, moving * t * ground);
+    set(r.jump, b.air);
+    r.walk.timeScale = dir * Math.max(0.3, speed / def.walkSpeed);
+    r.run.timeScale = dir * Math.max(0.5, speed / def.runSpeed);
+    r.jump.time = r.jump.getClip().duration * 0.45;
+    r.mixer.update(dt);
+
+    // Legs turn the way they're going; the upper body turns back to the aim and leans with it.
+    r.model.rotation.z = b.legAngle;
+    b.root.updateMatrixWorld(true);
+    rotateBoneWorld(r.spine, Z, -b.legAngle);
+    const pitch = Math.max(-1.2, Math.min(1.2, s.pitch));
+    const right = this.tmpRight.set(Math.sin(s.yaw), -Math.cos(s.yaw), 0);
+    rotateBoneWorld(r.spine, right, -pitch * 0.25);
+    rotateBoneWorld(r.head, right, -pitch * 0.5);
+
+    // The gun follows the aim; recoil kicks it back.
+    b.chest.rotation.y = -pitch * 0.25;
+    b.aim.rotation.y = -pitch * 0.75;
+    for (const [id, g] of b.guns) g.visible = id === s.weapon;
+    b.recoil = Math.max(0, b.recoil - RECOIL_RECOVERY * dt);
+    b.gun.position.x = -2.5 * b.recoil;
+    if (s.weapon === "fists") return; // arms swing free
+    b.root.updateMatrixWorld(true);
+    // Hands on the gun, elbows bent down and out.
+    const pole = this.tmpPole;
+    pole.set(0, 0, -1).addScaledVector(right, 0.7);
+    reach(r.rightArm[0], r.rightArm[1], r.rightArm[2], b.gun.localToWorld(this.tmpTarget.copy(RIGHT_GRIP)), pole);
+    pole.set(0, 0, -1).addScaledVector(right, -0.7);
+    reach(r.leftArm[0], r.leftArm[1], r.leftArm[2], b.gun.localToWorld(this.tmpTarget.copy(LEFT_GRIP)), pole);
+  }
+
+  private tmpRight = new THREE.Vector3();
+  private tmpPole = new THREE.Vector3();
+  private tmpTarget = new THREE.Vector3();
+
 
   /** A limb along +Z from 0 to `length`: a capsule in Full detail, a block in Light. Shared between bodies. */
   private limbGeo(length: number, radius: number): THREE.BufferGeometry {
