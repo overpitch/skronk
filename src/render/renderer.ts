@@ -7,7 +7,7 @@ import type { Vec3 } from "../math/vec3";
 import type { LevelData } from "../level/types";
 import type { PlayerId, SimEvent } from "../sim/events";
 import { MOVE } from "../sim/movement";
-import type { World } from "../sim/world";
+import type { PlayerState, World } from "../sim/world";
 import { Effects } from "./effects";
 import { PlayerModels } from "./players";
 import { PORTAL_ONLY_LAYER, PortalViews } from "./portals";
@@ -98,6 +98,19 @@ export interface RenderFrame {
    */
   predictedFire?: boolean;
 }
+
+/** Showcase poses (`?showcase`), each held this long. */
+const SHOWCASE_SECONDS = 3.5;
+const SHOWCASE_POSES: { name: string; speed?: number; pitch?: number; air?: boolean; dead?: boolean }[] = [
+  { name: "Standing" },
+  { name: "Walking", speed: 130 },
+  { name: "Running", speed: 320 },
+  { name: "Sprinting", speed: 450 },
+  { name: "Aiming up", pitch: 0.9 },
+  { name: "Aiming down", pitch: -0.7 },
+  { name: "In the air", air: true },
+  { name: "Fragged", dead: true },
+];
 
 export class GameRenderer {
   readonly renderer: THREE.WebGLRenderer;
@@ -328,6 +341,10 @@ export class GameRenderer {
       this.v1.set(p.prevOrigin.x, p.prevOrigin.y, p.prevOrigin.z);
       this.v2.set(p.origin.x, p.origin.y, p.origin.z);
       this.v1.lerp(this.v2, alpha);
+      if (p.id === this.showcaseId) {
+        this.placeShowcase(p, timeSeconds);
+        continue;
+      }
       this.players.place(p.id, {
         x: this.v1.x,
         y: this.v1.y,
@@ -407,6 +424,34 @@ export class GameRenderer {
     this.renderer.render(this.scene, this.camera);
     this.renderer.clearDepth();
     this.renderer.render(this.viewModel.scene, this.viewModel.camera);
+  }
+
+  /** Showcase: this player is drawn going through its poses in place (render only; the sim has it standing still). */
+  private showcaseId: PlayerId | null = null;
+  /** The pose the showcase model is in, for a caption. */
+  showcasePose = "";
+  showcase(id: PlayerId) {
+    this.showcaseId = id;
+  }
+
+  /** The showcase model, in the pose of the moment: each held a few seconds, moving in place. */
+  private placeShowcase(p: PlayerState, time: number) {
+    const i = Math.floor(time / SHOWCASE_SECONDS) % SHOWCASE_POSES.length;
+    const pose = SHOWCASE_POSES[i];
+    this.showcasePose = pose.name;
+    this.players.place(p.id, {
+      x: this.v1.x,
+      y: this.v1.y,
+      z: this.v1.z,
+      yaw: p.yaw,
+      pitch: pose.pitch ?? 0,
+      vx: Math.cos(p.yaw) * (pose.speed ?? 0),
+      vy: Math.sin(p.yaw) * (pose.speed ?? 0),
+      onGround: !pose.air,
+      alive: !pose.dead,
+      shielded: false,
+      weapon: WEAPONS[p.weapon]?.id ?? "machinegun",
+    });
   }
 
   /** Rigged player models (a trial): every body uses this model from now on. */

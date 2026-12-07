@@ -20,10 +20,10 @@ import { applySnapshot } from "./net/snapshot";
 import { browserDevice, chooseQuality, type QualitySetting } from "./render/quality";
 import { GameRenderer } from "./render/renderer";
 import type { LevelData } from "./level/types";
-import type { PlayerCommand } from "./sim/command";
+import { emptyCommand, type PlayerCommand } from "./sim/command";
 import type { PlayerId, SimEvent } from "./sim/events";
 import { FREE_PLAY, MATCH_PRESETS, matchPreset, REMATCH_READY_TICKS, type MatchRules } from "./sim/match";
-import { EYE_HEIGHT } from "./sim/movement";
+import { EYE_HEIGHT, PLAYER_MAXS, PLAYER_MINS } from "./sim/movement";
 import { secondsToTicks } from "./sim/tick";
 import { TICK_DT, World } from "./sim/world";
 import { canFire, cycleWeapon, WEAPONS, type Armed, type WeaponId } from "./sim/weapons";
@@ -76,7 +76,9 @@ async function start() {
   // Address options override the menu's saved choices for this visit (handy for testing):
   // ?bots=N bots that roam and fight; ?difficulty=beginner|easy|normal|hard instead of the menu's;
   // ?navdebug draws the bots' walk graph; ?mute plays no sound.
-  const botCount = net ? 0 : params.has("bots") ? Math.max(0, Math.min(MAX_BOTS, Number(params.get("bots")) || 0)) : settings.bots;
+  // ?showcase: one soldier standing still in front of you, cycling its poses, to walk round and look at.
+  const showcase = !net && params.has("showcase");
+  const botCount = showcase ? 0 : net ? 0 : params.has("bots") ? Math.max(0, Math.min(MAX_BOTS, Number(params.get("bots")) || 0)) : settings.bots;
   const difficultyParam = DIFFICULTIES.find((d) => d.id === params.get("difficulty")) ?? null;
   let difficultyOverride = difficultyParam;
   const navDebug = params.has("navdebug");
@@ -156,6 +158,27 @@ async function start() {
     }
   };
   setBots(botCount);
+  let showcaseId: PlayerId | null = null;
+  if (showcase) {
+    // Swap the practice dummy for one that stands where it's put, facing you, and never turns.
+    const id = dummies[0]?.id ?? nextId++;
+    if (!dummies[0]) world.addPlayer(id);
+    const model = world.players.get(id)!;
+    const facing = me.yaw;
+    const reach = vec3(me.origin.x + Math.cos(facing) * 110, me.origin.y + Math.sin(facing) * 110, me.origin.z);
+    const tr = world.collision.traceBox(me.origin, reach, PLAYER_MINS, PLAYER_MAXS);
+    const along = Math.max(70, 110 * tr.fraction - 40);
+    model.origin = vec3(me.origin.x + Math.cos(facing) * along, me.origin.y + Math.sin(facing) * along, me.origin.z);
+    model.prevOrigin = { ...model.origin };
+    model.velocity = vec3();
+    model.yaw = facing + Math.PI;
+    model.protectedUntil = 0;
+    const still = facing + Math.PI;
+    bots.length = 0;
+    bots.push({ id, command: () => ({ ...emptyCommand(), yaw: still }) });
+    names.set(id, "the model");
+    showcaseId = id;
+  }
   const nameOf = (id: PlayerId) => {
     if (isMonsterId(id)) {
       const m = world.body(id);
@@ -180,7 +203,14 @@ async function start() {
   if (nav && navDebug) renderer.setDebugLines(...navLines(nav));
   window.addEventListener("resize", () => renderer.resize());
   // Trial: rigged player models (`?rig=soldier`).
-  const rigName = params.get("rig");
+  const rigName = params.get("rig") ?? (showcase ? "soldier" : null);
+  if (showcaseId !== null) renderer.showcase(showcaseId);
+  // A caption naming the showcase pose, top centre.
+  const showcaseLabel = showcaseId !== null ? document.body.appendChild(document.createElement("div")) : null;
+  if (showcaseLabel) {
+    showcaseLabel.style.cssText =
+      "position:fixed;top:14px;left:50%;transform:translateX(-50%);color:#e8ecf4;font:600 18px system-ui,sans-serif;text-shadow:0 1px 3px #000;pointer-events:none;z-index:5";
+  }
   if (rigName && RIGS[rigName]) {
     loadRig(RIGS[rigName], assets)
       .then((asset) => renderer.useRig(asset))
@@ -557,6 +587,7 @@ async function start() {
     }
     const time = now / 1000;
     renderer.render({ world, localId, alpha, eye, yaw: input.yaw, pitch: input.pitch, timeSeconds: time, dt, predictedFire: !!net }, frameEvents);
+    if (showcaseLabel) showcaseLabel.textContent = `Showcase: ${renderer.showcasePose}`;
     if (firedNow) renderer.localShot(firedWeapon);
     // Rumble: your shots (harder for the heavy weapons), hits on you (by damage), being fragged.
     const rumbleShot = (w: WeaponId) => {
