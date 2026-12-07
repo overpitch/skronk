@@ -68,6 +68,11 @@ export interface MonsterSnap {
   windup: number;
   attackCooldown: number;
   diedTick: number;
+  chargeWindup: number;
+  charge: number;
+  chargeYaw: number;
+  chargeCooldown: number;
+  stun: number;
 }
 
 /** Everything a client needs to draw one tick of the world. */

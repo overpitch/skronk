@@ -43,6 +43,9 @@ export const runnerShare = (n: number) => (n < 3 ? 0 : Math.min(0.4, 0.1 * (n - 
 /** Share of wave `n` that are spitters: from wave 5, up to 20%. */
 export const spitterShare = (n: number) => (n < 5 ? 0 : Math.min(0.2, 0.05 * (n - 4)));
 
+/** Share of wave `n` that are brutes: from wave 7, a few, up to a tenth. */
+export const bruteShare = (n: number) => (n < 7 ? 0 : Math.min(0.1, 0.03 * (n - 6)));
+
 export interface HordeState {
   /** Current wave (0 before the first). */
   wave: number;

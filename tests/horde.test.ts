@@ -6,7 +6,7 @@ import { Bot } from "../src/bots/bot";
 import { applySnapshot, captureSnapshot } from "../src/net/snapshot";
 import { emptyCommand, type PlayerCommand } from "../src/sim/command";
 import type { SimEvent } from "../src/sim/events";
-import { HORDE, runnerShare, spitterShare, waveSize, type MatchRules } from "../src/sim/match";
+import { bruteShare, HORDE, runnerShare, spitterShare, waveSize, type MatchRules } from "../src/sim/match";
 import { MOVE } from "../src/sim/movement";
 import { MONSTERS, isMonsterId, type MonsterState } from "../src/sim/monsters";
 import { SPIT, WEAPONS, weaponIndex } from "../src/sim/weapons";
@@ -260,6 +260,52 @@ describe("Horde mode", () => {
         return new Map();
       });
       expect(events.some((e) => e.type === "hit" && e.attacker === m.id && isMonsterId(e.victim))).toBe(false);
+    });
+  });
+
+  describe("brutes", () => {
+    /** One brute (nothing else) and you, both on open floor along y = 130 (clear of the plinth and pillars). */
+    function faceOff(bruteX: number, meX: number) {
+      const { world, run } = horde();
+      const me = world.addPlayer(1);
+      place(me, meX, 130);
+      world.match.horde!.nextWaveTick = Infinity;
+      const b = (world as unknown as { spawnMonster(k: string): MonsterState }).spawnMonster("brute");
+      place(b, bruteX, 130);
+      const keepAlive = () => {
+        me.health = 100;
+        me.protectedUntil = 0;
+        return new Map();
+      };
+      return { world, run, me, b, keepAlive };
+    }
+
+    it("are tough and join from wave 7", () => {
+      expect(MONSTERS.brute.health).toBeGreaterThanOrEqual(5 * MONSTERS.shambler.health);
+      expect([1, 3, 5, 6].map(bruteShare)).toEqual([0, 0, 0, 0]);
+      expect(bruteShare(7)).toBeGreaterThan(0);
+      expect(bruteShare(40)).toBeLessThanOrEqual(0.1);
+    });
+
+    it("charge you from a distance, hitting hard and throwing you", () => {
+      const { run, me, b, keepAlive } = faceOff(-500, 0);
+      const events = run(4 * 60, keepAlive, (all) => all.some((e) => e.type === "hit" && e.victim === 1));
+      expect(events.some((e) => e.type === "monsterCharge" && e.monster === b.id)).toBe(true);
+      const hit = events.find((e) => e.type === "hit" && e.victim === 1);
+      expect(hit?.type === "hit" && hit.damage).toBe(MONSTERS.brute.charge!.damage);
+      expect(Math.hypot(me.velocity.x, me.velocity.y)).toBeGreaterThan(300);
+    });
+
+    it("charge in a straight line: step aside and it runs into the wall, stunned", () => {
+      const { run, me, b, keepAlive } = faceOff(200, 500);
+      // Wait for it to set off, then step out of the way.
+      run(4 * 60, keepAlive, () => b.charge > 0);
+      expect(b.charge).toBeGreaterThan(0);
+      place(me, 500, 400);
+      const events = run(3 * 60, keepAlive, (all) => all.some((e) => e.type === "monsterStunned"));
+      expect(events).toContainEqual({ type: "monsterStunned", monster: b.id });
+      expect(events.some((e) => e.type === "hit" && e.victim === 1)).toBe(false);
+      expect(b.stun).toBeGreaterThan(0);
     });
   });
 });

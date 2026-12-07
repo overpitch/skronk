@@ -8,11 +8,29 @@
  * Shamblers: slow and weak, but they come in crowds. Runners: fragile, but a
  * little faster than you run (only a sprint gets away), and they join from wave 3.
  * Spitters: keep their distance and lob slow blobs of spit; from wave 5.
+ * Brutes: big and tough, and they charge in a straight line (sidestep it, and a
+ * brute that hits a wall is stunned for a moment); from wave 7.
  */
 import type { MoveState } from "./movement";
 import { secondsToTicks } from "./tick";
 
-export type MonsterKind = "shambler" | "runner" | "spitter";
+export type MonsterKind = "shambler" | "runner" | "spitter" | "brute";
+
+export interface ChargeSpec {
+  /** Charges at someone between these distances that it can see. */
+  minRange: number;
+  maxRange: number;
+  /** Lowering its head first (you see it coming), then running flat out along where it was facing. */
+  windupTicks: number;
+  speed: number;
+  /** Longest a charge lasts. */
+  ticks: number;
+  damage: number;
+  knockback: number;
+  /** Ticks between charges, and how long a wall leaves it stunned. */
+  cooldownTicks: number;
+  stunTicks: number;
+}
 
 export interface MonsterSpec {
   kind: MonsterKind;
@@ -32,6 +50,8 @@ export interface MonsterSpec {
   knockback: number;
   /** Spitters: the distance they like to spit from (closer, they back off; further, they come in). Its attack is a spit, not a swipe. */
   ranged: { min: number; max: number } | null;
+  /** Brutes: the charge (null for the rest). */
+  charge: ChargeSpec | null;
 }
 
 export const MONSTERS: Record<MonsterKind, MonsterSpec> = {
@@ -46,6 +66,7 @@ export const MONSTERS: Record<MonsterKind, MonsterSpec> = {
     cooldownTicks: secondsToTicks(1.1),
     knockback: 180,
     ranged: null,
+    charge: null,
   },
   runner: {
     kind: "runner",
@@ -58,6 +79,7 @@ export const MONSTERS: Record<MonsterKind, MonsterSpec> = {
     cooldownTicks: secondsToTicks(0.7),
     knockback: 120,
     ranged: null,
+    charge: null,
   },
   spitter: {
     kind: "spitter",
@@ -70,6 +92,30 @@ export const MONSTERS: Record<MonsterKind, MonsterSpec> = {
     cooldownTicks: secondsToTicks(2.4),
     knockback: 0,
     ranged: { min: 260, max: 900 },
+    charge: null,
+  },
+  brute: {
+    kind: "brute",
+    name: "Brute",
+    health: 300,
+    speed: 130,
+    reach: 34,
+    damage: 25,
+    windupTicks: secondsToTicks(0.6),
+    cooldownTicks: secondsToTicks(1.4),
+    knockback: 300,
+    ranged: null,
+    charge: {
+      minRange: 220,
+      maxRange: 800,
+      windupTicks: secondsToTicks(0.8),
+      speed: 540,
+      ticks: secondsToTicks(1.6),
+      damage: 40,
+      knockback: 650,
+      cooldownTicks: secondsToTicks(4),
+      stunTicks: secondsToTicks(1.8),
+    },
   },
 };
 
@@ -93,6 +139,13 @@ export interface MonsterState extends MoveState {
   windup: number;
   /** When it died (for the corpse to go). */
   diedTick: number;
+  /** Brutes: lowering its head before a charge (ticks left), charging (ticks left), which way, and how long until the next. */
+  chargeWindup: number;
+  charge: number;
+  chargeYaw: number;
+  chargeCooldown: number;
+  /** Ticks it's stunned (a brute that charged into a wall). */
+  stun: number;
   /** Always an enemy to every player; never under spawn protection. Here so code about "someone to fight" reads it like a player's. */
   team: -1;
   protectedUntil: 0;
@@ -108,4 +161,6 @@ export interface MonsterCommand {
   attack: boolean;
   /** Spitters: how high to aim (radians, up positive). */
   pitch?: number;
+  /** Brutes: start a charge along `yaw` (if it can). */
+  charge?: boolean;
 }

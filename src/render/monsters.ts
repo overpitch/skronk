@@ -2,7 +2,10 @@
  * Monster bodies (Horde mode). The shambler: a hunched, grey-green figure in
  * torn clothes, arms reaching forward. The runner: lean and red-grey, bent low
  * and sprinting, arms pumping. The spitter: bloated and yellow-green with a
- * swollen throat, upright; it rears its head back before it spits. It shuffles towards you, rears back and
+ * swollen throat, upright; it rears its head back before it spits. The brute:
+ * hulking and purple-grey with bone plates on its shoulders and back, a small
+ * head sunk between them; it lowers its head before a charge, leans in with its
+ * arms back while charging, and reels when a wall stuns it. It shuffles towards you, rears back and
  * swipes (the wind-up shows, so you can step away), falls forward when killed
  * and sinks into the floor before the corpse goes.
  *
@@ -16,14 +19,17 @@ import { CORPSE_TICKS, MONSTERS, type MonsterKind, type MonsterState } from "../
 import { TICK_RATE } from "../sim/tick";
 
 const FEET = PLAYER_MINS.z;
-const SKIN: Record<MonsterKind, number> = { shambler: 0x7d8a63, runner: 0x8e5c52, spitter: 0xa9b04c };
+const SKIN: Record<MonsterKind, number> = { shambler: 0x7d8a63, runner: 0x8e5c52, spitter: 0xa9b04c, brute: 0x5f526e };
+const BONE = 0xd9cfb6;
+/** Brutes are drawn this much bigger (their hit box is a player's, like every monster's). */
+const BRUTE_SCALE = 1.35;
 const SAC = 0xd4e05a;
 const CLOTH = 0x5a4a3a;
 const DARK = 0x2a2620;
 const EYES = 0xffd24a;
 const HIT_FLASH_SECONDS = 0.12;
 /** Ground covered per stride: a shambler shuffles, a runner bounds. */
-const STRIDE: Record<MonsterKind, number> = { shambler: 60, runner: 110, spitter: 55 };
+const STRIDE: Record<MonsterKind, number> = { shambler: 60, runner: 110, spitter: 55, brute: 120 };
 
 interface Body {
   kind: MonsterKind;
@@ -109,6 +115,28 @@ export class MonsterModels {
     // Arms: reaching forward, bobbing; winding up a swipe they rear back, then come down.
     const spec = MONSTERS[m.kind];
     const wind = m.windup > 0 ? 1 - m.windup / spec.windupTicks : 0;
+    if (b.kind === "brute") {
+      const c = spec.charge!;
+      const lower = m.chargeWindup > 0 ? 1 - m.chargeWindup / c.windupTicks : 0;
+      if (m.stun > 0) {
+        // Reeling: swaying, head lolling.
+        const t = m.stun * 0.25;
+        b.chest.rotation.y = b.lean - 0.25;
+        b.chest.rotation.x = Math.sin(t) * 0.3;
+        b.head.rotation.y = 0.5 + Math.sin(t * 1.3) * 0.3;
+        for (let i = 0; i < 2; i++) b.arms[i].rotation.y = 0.2;
+        return;
+      }
+      const charging = m.charge > 0;
+      // Head down for the charge, leaning in, arms swept back; otherwise arms low and forward.
+      b.chest.rotation.y = b.lean + (charging ? 0.6 : lower * 0.7);
+      b.head.rotation.y = 0.2 + (charging || lower > 0 ? 0.4 : 0);
+      for (let i = 0; i < 2; i++) {
+        const walk = -0.7 + Math.sin(b.phase + i * Math.PI) * 0.35 * swing;
+        b.arms[i].rotation.y = charging ? 0.7 : m.windup > 0 ? -1.2 - Math.sin(wind * Math.PI) * 1.4 : walk;
+      }
+      return;
+    }
     if (b.kind === "spitter") {
       // Rears back, swelling, then lurches forward to spit.
       const rear = m.windup > 0 ? Math.sin(wind * Math.PI) : 0;
@@ -129,9 +157,10 @@ export class MonsterModels {
     const d = this.detailed;
     const runner = kind === "runner";
     const spitter = kind === "spitter";
+    const brute = kind === "brute";
     const skin = new THREE.MeshLambertMaterial({ color: SKIN[kind], emissive: 0xffffff, emissiveIntensity: 0 });
-    // Runners are leaner: thinner limbs and body.
-    const thin = runner ? 0.75 : 1;
+    // Runners are leaner, brutes far bulkier.
+    const thin = runner ? 0.75 : brute ? 1.4 : 1;
     const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0) => {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(x, y, z);
@@ -170,7 +199,7 @@ export class MonsterModels {
     // Torso, hunched well forward (a runner further still, bent low to sprint).
     const chest = new THREE.Group();
     chest.position.z = FEET + 30;
-    const lean = runner ? 0.85 : spitter ? 0.15 : 0.45;
+    const lean = runner ? 0.85 : spitter ? 0.15 : brute ? 0.3 : 0.45;
     chest.rotation.y = lean;
     inner.add(chest);
     // A spitter is bloated: a wider, rounder body.
@@ -180,13 +209,19 @@ export class MonsterModels {
       // The swollen throat sac it spits from.
       const sac = new THREE.MeshLambertMaterial({ color: SAC, emissive: SAC, emissiveIntensity: 0.25 });
       chest.add(d ? mesh(new THREE.SphereGeometry(5, 10, 8), sac, 6, 0, 15) : block(9, 7, 7, sac, 6, 0, 15));
+    } else if (brute) {
+      // Bone plates on the shoulders and down the back.
+      const bone = new THREE.MeshLambertMaterial({ color: BONE });
+      chest.add(block(9, 9, 5, bone, 0, 13, 17), block(9, 9, 5, bone, 0, -13, 17));
+      if (d) for (let i = 0; i < 3; i++) chest.add(block(6, 3, 4, bone, -7.5, 0, 6 + i * 5));
     } else if (d) {
       chest.add(block(15, 10.4, 6, skin, 0, 0, 16)); // bare shoulders above the torn shirt
       chest.add(block(4, 10.6, 9, skin, 1, 3, 6)); // a rip in the shirt
     }
     // Head lolling forward.
     const head = new THREE.Group();
-    head.position.set(3, 0, 19);
+    // A brute's head sits low between its shoulders.
+    head.position.set(3, 0, brute ? 16 : 19);
     head.rotation.y = 0.35;
     chest.add(head);
     head.add(d ? mesh(new THREE.SphereGeometry(5, 10, 8), skin, 0, 0, 4) : block(9, 9, 9, skin, 0, 0, 4));
@@ -197,7 +232,7 @@ export class MonsterModels {
     const arms: THREE.Group[] = [];
     for (const side of [1, -1]) {
       const arm = new THREE.Group();
-      arm.position.set(0, side * 9.5, 16);
+      arm.position.set(0, side * (brute ? 13 : 9.5), 16);
       chest.add(arm);
       arm.add(limb(24, 2.4 * thin, skin));
       arm.add(block(3.5, 3.5, 4, skin, 0, 0, -25)); // hand
@@ -206,6 +241,7 @@ export class MonsterModels {
 
     if (this.castShadows) root.traverse((o) => (o.castShadow = true));
     this.scene.add(root);
+    if (brute) fall.scale.setScalar(BRUTE_SCALE);
     return { kind, head, lean, root, fall, hips: [hips[0], hips[1]], chest, arms: [arms[0], arms[1]], skin, phase: Math.random() * 6, flash: 0, x: 0, y: 0, z: 0, seen: true };
   }
 }

@@ -9,7 +9,9 @@
  *
  * Spitters keep their distance instead: in range with a clear view they stop
  * and lob spit at you (an arc worked out like a bot's grenade, with some lead);
- * too close they back off, too far or out of sight they come in.
+ * too close they back off, too far or out of sight they come in. Brutes charge:
+ * seeing you at the right distance with nothing in the way, they turn to face
+ * you and charge (the sim runs the charge itself).
  *
  * Like bots it only produces commands; the sim moves them.
  */
@@ -82,6 +84,13 @@ export class MonsterDirector {
         return { forward: 0, yaw: Math.atan2(ay - m.origin.y, ax - m.origin.x), pitch: aim.pitch, jump: false, attack: true };
       }
     }
+
+    // Brutes: you in sight, at charging distance, the way clear: face you and charge.
+    const c = spec.charge;
+    if (c && m.chargeCooldown === 0 && m.charge === 0 && flat >= c.minRange && flat <= c.maxRange && Math.abs(target.origin.z - m.origin.z) < 40) {
+      if (this.clear(world, m.origin, target.origin)) return { forward: 0, yaw: toTarget, jump: false, attack: false, charge: true };
+    }
+    if (m.chargeWindup > 0) return { forward: 0, yaw: toTarget, jump: false, attack: false };
 
     // Within reach: stop and swipe.
     if (!spec.ranged && flat < PLAYER_MAXS.x * 2 + spec.reach * 0.8 && Math.abs(target.origin.z - m.origin.z) < 40) {

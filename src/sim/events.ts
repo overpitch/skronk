@@ -40,6 +40,9 @@ export type SimEvent =
   | { type: "waveCleared"; wave: number }
   /** A monster started a swipe (it lands `windup` ticks later). */
   | { type: "monsterAttack"; monster: number }
+  /** A brute lowered its head to charge, or ran into a wall and is stunned. */
+  | { type: "monsterCharge"; monster: number }
+  | { type: "monsterStunned"; monster: number }
   /** Time ran out with the lead tied: the next frag that breaks the tie wins. */
   | { type: "suddenDeath" }
   /** A new match began: scores reset, everyone respawned. */

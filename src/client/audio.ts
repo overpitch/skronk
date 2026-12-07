@@ -66,6 +66,16 @@ export class Sfx {
           else this.shot(gain, pan);
           break;
         }
+        case "monsterCharge": {
+          const m = this.monsterAt(e.monster);
+          if (m) this.roar(...at(m.pos));
+          break;
+        }
+        case "monsterStunned": {
+          const m = this.monsterAt(e.monster);
+          if (m) this.slam(...at(m.pos));
+          break;
+        }
         case "monsterAttack": {
           const m = this.monsterAt(e.monster);
           if (m?.kind === "spitter") this.hork(...at(m.pos));
@@ -403,6 +413,22 @@ export class Sfx {
     const dest = this.out(gain, pan);
     this.noiseBurst(dest, "bandpass", 300, 900, 0.45, 0.5, 4);
     this.drop(dest, 260, 120, 0.25, 0.4, "sawtooth");
+  }
+
+  /** A brute about to charge: a deep, rising roar. */
+  private roar(gain: number, pan: number) {
+    if (gain <= 0.01) return;
+    const dest = this.out(gain, pan);
+    this.drop(dest, 70, 110, 0.7, 0.7, "sawtooth");
+    this.noiseBurst(dest, "bandpass", 250, 500, 0.7, 0.5, 2);
+  }
+
+  /** A brute charging into a wall: a heavy slam. */
+  private slam(gain: number, pan: number) {
+    if (gain <= 0.01) return;
+    const dest = this.out(gain, pan);
+    this.drop(dest, 90, 30, 0.35, 1);
+    this.noiseBurst(dest, "lowpass", 1500, 100, 0.3, 0.9);
   }
 
   /** Spit landing: a wet slap. */

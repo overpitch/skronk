@@ -8,7 +8,7 @@ import { CollisionWorld, type Tracer } from "./collision";
 import { emptyCommand, type PlayerCommand } from "./command";
 import type { PlayerId, SimEvent } from "./events";
 import { EYE_HEIGHT, MOVE, PLAYER_MAXS, PLAYER_MINS, playerMove, type MoveState } from "./movement";
-import { decideWinner, FREE_PLAY, HORDE, newMatch, runnerShare, spitterShare, SPAWN_PROTECTION_TICKS, SPAWN_RAISE_TICKS, waveSize, type MatchRules, type MatchState } from "./match";
+import { bruteShare, decideWinner, FREE_PLAY, HORDE, newMatch, runnerShare, spitterShare, SPAWN_PROTECTION_TICKS, SPAWN_RAISE_TICKS, waveSize, type MatchRules, type MatchState } from "./match";
 import { CORPSE_TICKS, isMonsterId, MONSTER_ID_BASE, MONSTERS, type MonsterCommand, type MonsterKind, type MonsterState } from "./monsters";
 import { applyPickup, createPickups, PICKUP_HALF_SIZE, type PickupState } from "./pickups";
 import {
@@ -317,8 +317,11 @@ export class World {
       const spec = MONSTERS[m.kind];
       const cmd = commands.get(m.id);
       const move: PlayerCommand = { ...emptyCommand(), yaw: cmd?.yaw ?? m.yaw, pitch: cmd?.pitch ?? 0 };
-      // Rooted while a swipe winds up.
-      if (cmd && m.windup === 0) {
+      if (m.stun > 0) m.stun--;
+      if (m.chargeCooldown > 0) m.chargeCooldown--;
+      const charging = this.stepCharge(m, cmd, move);
+      // Rooted while a swipe winds up, while stunned, and while a charge winds up or runs (that moves it itself).
+      if (cmd && m.windup === 0 && m.stun === 0 && !charging) {
         // Faster than a run (runners) needs the sprint's higher top speed.
         const top = spec.speed > MOVE.maxSpeed ? MOVE.maxSpeed * MOVE.sprintFactor : MOVE.maxSpeed;
         move.forward = Math.max(0, Math.min(1, cmd.forward)) * (spec.speed / top);
@@ -330,7 +333,9 @@ export class World {
         this.killMonster(m, null, null);
         continue;
       }
+      if (m.charge > 0) this.chargeContact(m);
       if (m.attackCooldown > 0) m.attackCooldown--;
+      if (m.stun > 0 || charging) continue;
       if (m.windup > 0) {
         if (--m.windup === 0) {
           if (spec.ranged) this.spit(m);
@@ -346,6 +351,70 @@ export class World {
     let kept = 0;
     for (const m of this.monsters) if (m.alive || this.tick - m.diedTick < CORPSE_TICKS) this.monsters[kept++] = m;
     this.monsters.length = kept;
+  }
+
+  /**
+   * A brute's charge: lowering its head (it can still turn), then flat out along the
+   * way it faced when it went, for a while or until it hits someone or a wall. Sets up
+   * `move` for the tick; returns whether a charge is under way.
+   */
+  private stepCharge(m: MonsterState, cmd: MonsterCommand | undefined, move: PlayerCommand): boolean {
+    const c = MONSTERS[m.kind].charge;
+    if (!c || m.stun > 0) return false;
+    if (m.charge > 0) {
+      move.yaw = m.chargeYaw;
+      move.forward = c.speed / (MOVE.maxSpeed * MOVE.sprintFactor);
+      move.sprint = true;
+      // Up to full speed at once: a charge is a lunge, not a jog.
+      const speed = Math.hypot(m.velocity.x, m.velocity.y);
+      if (m.onGround && speed < c.speed) {
+        m.velocity.x = Math.cos(m.chargeYaw) * c.speed;
+        m.velocity.y = Math.sin(m.chargeYaw) * c.speed;
+      }
+      if (--m.charge === 0) m.chargeCooldown = c.cooldownTicks;
+      return true;
+    }
+    if (m.chargeWindup > 0) {
+      if (--m.chargeWindup === 0) {
+        m.charge = c.ticks;
+        m.chargeYaw = m.yaw;
+      }
+      return true;
+    }
+    if (cmd?.charge && m.chargeCooldown === 0 && m.windup === 0) {
+      m.chargeWindup = c.windupTicks;
+      this.events.push({ type: "monsterCharge", monster: m.id });
+      return true;
+    }
+    return false;
+  }
+
+  /** During a charge: anyone it runs into takes it (and goes flying); a wall stops it dead, stunned. */
+  private chargeContact(m: MonsterState) {
+    const c = MONSTERS[m.kind].charge!;
+    const fx = Math.cos(m.chargeYaw);
+    const fy = Math.sin(m.chargeYaw);
+    for (const p of this.players.values()) {
+      if (!p.alive || this.tick < p.protectedUntil) continue;
+      const dx = p.origin.x - m.origin.x;
+      const dy = p.origin.y - m.origin.y;
+      if (Math.hypot(dx, dy) > PLAYER_MAXS.x * 2 + 10 || Math.abs(p.origin.z - m.origin.z) > PLAYER_MAXS.z - PLAYER_MINS.z) continue;
+      if (dx * fx + dy * fy < 0) continue; // behind it
+      const pos = vec3(p.origin.x, p.origin.y, p.origin.z + BODY_MIDDLE);
+      this.damage(p, m.id, c.damage, pos, vec3(fx * c.knockback, fy * c.knockback, 260), null, -1, vec3(-fx, -fy, 0));
+      m.charge = 0;
+      m.chargeCooldown = c.cooldownTicks;
+      return;
+    }
+    // Blocked: barely moving along its charge means it ran into something solid.
+    const along = m.velocity.x * fx + m.velocity.y * fy;
+    if (m.charge < c.ticks - 3 && along < c.speed * 0.35) {
+      m.charge = 0;
+      m.chargeCooldown = c.cooldownTicks;
+      m.stun = c.stunTicks;
+      m.velocity.x = m.velocity.y = 0;
+      this.events.push({ type: "monsterStunned", monster: m.id });
+    }
   }
 
   /** A spitter's spit leaving its mouth, along where it's aiming. */
@@ -409,7 +478,10 @@ export class World {
     if (h.toSpawn > 0 && this.tick >= h.nextSpawnTick && alive < HORDE.maxAlive) {
       // Which kind: runners and spitters make up a growing share of later waves, spread through the wave.
       const roll = (hash3(h.wave, h.spawned, 31) % 1000) / 1000;
-      const kind: MonsterKind = roll < runnerShare(h.wave) ? "runner" : roll < runnerShare(h.wave) + spitterShare(h.wave) ? "spitter" : "shambler";
+      const r = runnerShare(h.wave);
+      const s = r + spitterShare(h.wave);
+      const b = s + bruteShare(h.wave);
+      const kind: MonsterKind = roll < r ? "runner" : roll < s ? "spitter" : roll < b ? "brute" : "shambler";
       if (this.spawnMonster(kind)) {
         h.toSpawn--;
         h.spawned++;
@@ -458,6 +530,11 @@ export class World {
       attackCooldown: 0,
       windup: 0,
       diedTick: 0,
+      chargeWindup: 0,
+      charge: 0,
+      chargeYaw: 0,
+      chargeCooldown: 0,
+      stun: 0,
       team: -1,
       protectedUntil: 0,
     };
