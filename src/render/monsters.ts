@@ -9,12 +9,18 @@
  * swipes (the wind-up shows, so you can step away), falls forward when killed
  * and sinks into the floor before the corpse goes.
  *
+ * Shamblers are a rigged zombie model (Mixamo, converted like the players' characters)
+ * once it has loaded: the walk slowed to a shuffle, arms raised to reach for you by
+ * bone, the swipe's wind-up lifting them overhead, its own death before it sinks.
+ *
  * Model space as for players: +X forward, +Z up, origin at the monster's origin
  * (24 above its feet). Two levels of detail from the quality profile: rounded
  * limbs and a ragged shirt in Full, plain blocks in Light.
  */
 import * as THREE from "three";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { brighten } from "./glow";
+import { RIGS, loadRig, turnBone, rotateBoneWorld, type RigAsset } from "./rigs";
 import { MOVE, PLAYER_MINS } from "../sim/movement";
 import { CORPSE_TICKS, MONSTERS, type MonsterKind, type MonsterState } from "../sim/monsters";
 import { TICK_RATE } from "../sim/tick";
@@ -50,13 +56,39 @@ interface Body {
   y: number;
   z: number;
   seen: boolean;
+  /** The zombie model, for a shambler once it's loaded (else the built body above). */
+  rig: Zombie | null;
 }
+
+interface Zombie {
+  mixer: THREE.AnimationMixer;
+  idle: THREE.AnimationAction;
+  walk: THREE.AnimationAction;
+  death: THREE.AnimationAction;
+  spine: THREE.Object3D;
+  /** Upper arm, forearm, hand; left then right. */
+  arms: THREE.Object3D[][];
+  mats: THREE.Material[];
+  dead: boolean;
+}
+
+/** The zombie's walk at this ground speed looks right at normal speed (it's a shuffle). */
+const ZOMBIE_WALK_SPEED = 55;
+const Z = new THREE.Vector3(0, 0, 1);
 
 export class MonsterModels {
   private bodies = new Map<number, Body>();
   private cloth = new THREE.MeshLambertMaterial({ color: CLOTH });
   private dark = new THREE.MeshLambertMaterial({ color: DARK });
   private eyes = new THREE.MeshBasicMaterial({ color: EYES });
+  private zombie: RigAsset | null = null;
+  private zombieLoading = false;
+  private assetsRoot: string | null = null;
+
+  /** Shamblers become the zombie model (loaded the first time one shows up). */
+  useModels(assetsRoot: string) {
+    this.assetsRoot = assetsRoot;
+  }
 
   constructor(
     private scene: THREE.Scene,
@@ -73,7 +105,14 @@ export class MonsterModels {
     for (const b of this.bodies.values()) b.seen = false;
     for (const m of monsters) {
       let b = this.bodies.get(m.id);
-      if (!b) this.bodies.set(m.id, (b = this.build(m.kind)));
+      const zombie = m.kind === "shambler" && this.zombieAsset() !== null;
+      if (b && zombie && !b.rig) {
+        // The zombie model arrived after this one came in: swap the built body for it.
+        this.scene.remove(b.root);
+        b.skin.dispose();
+        b = undefined;
+      }
+      if (!b) this.bodies.set(m.id, (b = zombie ? this.buildZombie() : this.build(m.kind)));
       b.seen = true;
       b.x = m.prevOrigin.x + (m.origin.x - m.prevOrigin.x) * alpha;
       b.y = m.prevOrigin.y + (m.origin.y - m.prevOrigin.y) * alpha;
@@ -84,6 +123,7 @@ export class MonsterModels {
       if (b.seen) continue;
       this.scene.remove(b.root);
       b.skin.dispose();
+      for (const m of b.rig?.mats ?? []) m.dispose();
       this.bodies.delete(id);
     }
   }
@@ -99,6 +139,10 @@ export class MonsterModels {
     b.root.rotation.z = m.yaw;
     b.flash = Math.max(0, b.flash - dt);
     b.skin.emissiveIntensity = (b.flash / HIT_FLASH_SECONDS) * 0.9;
+    if (b.rig) {
+      this.animateZombie(b, b.rig, m, tick, dt);
+      return;
+    }
     if (!m.alive) {
       // Down on its face, then sinking out of sight.
       const since = (tick - m.diedTick) / TICK_RATE;
@@ -157,6 +201,120 @@ export class MonsterModels {
       b.arms[i].rotation.y = m.windup > 0 ? -1.35 - Math.sin(wind * Math.PI) * 1.6 : reach;
     }
   }
+
+  private zombieAsset(): RigAsset | null {
+    if (!this.zombie && !this.zombieLoading && this.assetsRoot !== null) {
+      this.zombieLoading = true;
+      loadRig(RIGS.zombie, this.assetsRoot, !this.detailed)
+        .then((asset) => (this.zombie = asset))
+        .catch((err) => console.error("zombie failed to load", err));
+    }
+    return this.zombie;
+  }
+
+  private buildZombie(): Body {
+    const asset = this.zombie!;
+    const root = new THREE.Group();
+    const fall = new THREE.Group();
+    fall.position.z = FEET;
+    root.add(fall);
+    const model = cloneSkinned(asset.scene);
+    // One shared hit-flash material per body: Light draws them plain lit.
+    const skin = new THREE.MeshLambertMaterial({ emissive: 0xffffff, emissiveIntensity: 0 });
+    const mats: THREE.Material[] = [];
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.frustumCulled = false;
+      if (this.castShadows) mesh.castShadow = true;
+      const old = mesh.material as THREE.MeshStandardMaterial;
+      const m = this.detailed ? old.clone() : new THREE.MeshLambertMaterial({ map: old.map });
+      m.emissive = new THREE.Color(0xffffff);
+      mats.push(m);
+      mesh.material = m;
+    });
+    fall.add(model);
+    const mixer = new THREE.AnimationMixer(model);
+    const action = (name: string) => {
+      const clip = THREE.AnimationClip.findByName(asset.clips, name);
+      if (!clip) throw new Error(`zombie: no clip ${name}`);
+      const a = mixer.clipAction(clip);
+      a.setEffectiveWeight(0);
+      a.play();
+      return a;
+    };
+    const def = asset.def;
+    const bone = (name: string) => model.getObjectByName(name)!;
+    const rig: Zombie = {
+      mixer,
+      idle: action(def.clips.idle),
+      walk: action(def.clips.walk),
+      death: action(def.clips.death),
+      spine: bone(def.bones.spine),
+      arms: [def.bones.leftArm.map(bone), def.bones.rightArm.map(bone)],
+      mats,
+      dead: false,
+    };
+    rig.death.setLoop(THREE.LoopOnce, 1);
+    rig.death.clampWhenFinished = true;
+    // Out of step with each other.
+    rig.walk.time = Math.random() * rig.walk.getClip().duration;
+    this.scene.add(root);
+    const g = new THREE.Group();
+    return { kind: "shambler", head: g, lean: 0, root, fall, hips: [g, g], chest: g, arms: [g, g], skin, phase: 0, flash: 0, x: 0, y: 0, z: 0, seen: true, rig };
+  }
+
+  private animateZombie(b: Body, r: Zombie, m: MonsterState, tick: number, dt: number) {
+    for (const mat of r.mats) (mat as THREE.MeshLambertMaterial).emissiveIntensity = b.skin.emissiveIntensity * 0.6;
+    if (!m.alive) {
+      if (!r.dead) {
+        r.dead = true;
+        r.idle.setEffectiveWeight(0);
+        r.walk.setEffectiveWeight(0);
+        r.death.reset().setEffectiveWeight(1).play();
+      }
+      r.mixer.update(dt);
+      const since = (tick - m.diedTick) / TICK_RATE;
+      const sinkFrom = CORPSE_TICKS / TICK_RATE - 1.2;
+      b.fall.position.z = FEET - Math.max(0, since - sinkFrom) * 30;
+      return;
+    }
+    b.fall.position.z = FEET;
+    const speed = Math.hypot(m.velocity.x, m.velocity.y);
+    const moving = Math.min(1, speed / 25);
+    r.idle.setEffectiveWeight(1 - moving);
+    r.walk.setEffectiveWeight(moving);
+    r.walk.timeScale = Math.max(0.3, speed / ZOMBIE_WALK_SPEED) * 0.6;
+    r.mixer.update(dt);
+    b.root.updateMatrixWorld(true);
+
+    // Hunched forward, lurching from side to side.
+    const fwd = this.tmpFwd.set(Math.cos(m.yaw), Math.sin(m.yaw), 0);
+    const right = this.tmpRight.set(Math.sin(m.yaw), -Math.cos(m.yaw), 0);
+    rotateBoneWorld(r.spine, right, 0.35);
+    rotateBoneWorld(r.spine, fwd, Math.sin(r.walk.time * 2 * Math.PI) * 0.06 * moving);
+    // Arms reaching for you; a swipe's wind-up lifts them overhead, then they come down.
+    const spec = MONSTERS[m.kind];
+    const wind = m.windup > 0 ? 1 - m.windup / spec.windupTicks : 0;
+    const lift = -0.15 + (m.windup > 0 ? Math.sin(wind * Math.PI) * 1.5 : Math.sin(tick * 0.07 + b.x) * 0.06);
+    for (let i = 0; i < 2; i++) {
+      const [upper, lower, hand] = r.arms[i];
+      const side = i === 0 ? -1 : 1; // left arm is on the -right side
+      const want = this.tmpWant.copy(fwd).multiplyScalar(Math.cos(lift)).addScaledVector(Z, Math.sin(lift)).addScaledVector(right, side * 0.18);
+      upper.getWorldPosition(this.tmpA);
+      lower.getWorldPosition(this.tmpB);
+      turnBone(upper, this.tmpB.sub(this.tmpA), want);
+      lower.getWorldPosition(this.tmpA);
+      hand.getWorldPosition(this.tmpB);
+      turnBone(lower, this.tmpB.sub(this.tmpA), want.addScaledVector(Z, -0.15));
+    }
+  }
+
+  private tmpFwd = new THREE.Vector3();
+  private tmpRight = new THREE.Vector3();
+  private tmpWant = new THREE.Vector3();
+  private tmpA = new THREE.Vector3();
+  private tmpB = new THREE.Vector3();
 
   private build(kind: MonsterKind): Body {
     const d = this.detailed;
@@ -247,6 +405,6 @@ export class MonsterModels {
     if (this.castShadows) root.traverse((o) => (o.castShadow = true));
     this.scene.add(root);
     if (brute) fall.scale.setScalar(BRUTE_SCALE);
-    return { kind, head, lean, root, fall, hips: [hips[0], hips[1]], chest, arms: [arms[0], arms[1]], skin, phase: Math.random() * 6, flash: 0, x: 0, y: 0, z: 0, seen: true };
+    return { kind, head, lean, root, fall, hips: [hips[0], hips[1]], chest, arms: [arms[0], arms[1]], skin, phase: Math.random() * 6, flash: 0, x: 0, y: 0, z: 0, seen: true, rig: null };
   }
 }

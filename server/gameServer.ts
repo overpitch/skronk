@@ -6,6 +6,7 @@
  */
 import { MonsterDirector } from "../src/bots/monsterDirector";
 import { personalityFor } from "../src/bots/personality";
+import { DEFAULT_CHARACTER, botCharacter, isPlayerCharacter } from "../src/characters";
 import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -78,6 +79,8 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
   const level = buildLevel(options.map, parseMap(readFileSync(mapFile, "utf8")));
   const world = new World(level, options.rules ?? FREE_PLAY);
   const names = new Map<PlayerId, string>();
+  /** Who looks like whom (only looks; passed on to everyone). */
+  const characters = new Map<PlayerId, string>();
   let nextId = 1;
 
   const bots: Bot[] = [];
@@ -93,6 +96,7 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
       const bot = new Bot(id, nav, options.skill, personalityFor(i));
       bots.push(bot);
       names.set(id, bot.personality.name);
+      characters.set(id, botCharacter(i));
     }
   }
 
@@ -100,7 +104,7 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
   const send = (socket: WebSocket, msg: ServerMessage) => {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg));
   };
-  const roster = (): [PlayerId, string][] => [...names];
+  const roster = () => ({ names: [...names], characters: [...characters] });
   /** Two people both called Grandpa become Grandpa and Grandpa 2. */
   const uniqueName = (wanted: string) => {
     const taken = new Set(names.values());
@@ -150,11 +154,16 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
         const id = nextId++;
         world.addPlayer(id);
         names.set(id, uniqueName((typeof msg.name === "string" ? msg.name : "").replace(/\s+/g, " ").trim().slice(0, 20) || `Player ${clients.size + 1}`));
+        characters.set(id, isPlayerCharacter(msg.character) ? msg.character : DEFAULT_CHARACTER);
         client = { socket, id, queue: [], last: emptyCommand(), ack: -1, idle: 0 };
         clients.add(client);
-        send(socket, { t: "welcome", id, map: options.map, names: roster() });
-        broadcast({ t: "roster", names: roster() });
+        send(socket, { t: "welcome", id, map: options.map, ...roster() });
+        broadcast({ t: "roster", ...roster() });
         log(`${names.get(id)} joined (${clients.size} connected)`);
+      } else if (msg.t === "character" && client) {
+        if (!isPlayerCharacter(msg.character) || characters.get(client.id) === msg.character) return;
+        characters.set(client.id, msg.character);
+        broadcast({ t: "roster", ...roster() });
       } else if (msg.t === "cmd" && client) {
         if (typeof msg.seq !== "number" || !Number.isFinite(msg.seq)) return;
         client.queue.push({ seq: msg.seq, cmd: sanitizeCommand(msg.cmd) });
@@ -168,7 +177,8 @@ export function startServer(options: ServerOptions): Promise<RunningServer> {
       world.removePlayer(client.id);
       log(`${names.get(client.id)} left (${clients.size} connected)`);
       names.delete(client.id);
-      broadcast({ t: "roster", names: roster() });
+      characters.delete(client.id);
+      broadcast({ t: "roster", ...roster() });
     });
   });
 
@@ -242,6 +252,7 @@ const TYPES: Record<string, string> = {
   ".json": "application/json",
   ".map": "text/plain; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".glb": "model/gltf-binary",
 };
 
 /** Serves files from `dir` (the built game); anything outside it, or missing, is a 404. */

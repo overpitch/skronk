@@ -1,3 +1,4 @@
+import { BOT_CHARACTERS, DEFAULT_CHARACTER } from "../src/characters";
 import { afterEach, describe, expect, it } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -221,6 +222,32 @@ describe("game server", () => {
     b.socket.send(JSON.stringify({ t: "hello", name: "  Grandpa  " }));
     const wb = await b.waitFor(isWelcome);
     expect(new Map(wb.names).get(wb.id)).toBe("Grandpa 2");
+    a.socket.close();
+    b.socket.close();
+  });
+
+  it("passes everyone's character on, bots as robots", async () => {
+    running = await startServer({ map: "test_box", bots: 1, skill: 0.5, port: 0 });
+    const a = connect(running.port);
+    const b = connect(running.port);
+    await Promise.all([a.opened, b.opened]);
+    a.socket.send(JSON.stringify({ t: "hello", character: "trooper" }));
+    const wa = await a.waitFor(isWelcome);
+    b.socket.send(JSON.stringify({ t: "hello", character: "<script>" }));
+    const wb = await b.waitFor(isWelcome);
+    const looks = new Map(wb.characters);
+    expect(looks.get(wa.id)).toBe("trooper");
+    expect(looks.get(wb.id)).toBe(DEFAULT_CHARACTER); // nonsense: the default
+    expect(BOT_CHARACTERS).toContain(looks.get(1)); // the bot
+    // A changes character: B hears about it.
+    a.socket.send(JSON.stringify({ t: "character", character: "hazmat" }));
+    a.socket.send(JSON.stringify({ t: "character", character: "zombie" })); // not a player's: ignored
+    const changed = (m: ServerMessage): m is Extract<ServerMessage, { t: "roster" }> =>
+      m.t === "roster" && new Map(m.characters).get(wa.id) === "hazmat";
+    await b.waitFor(changed);
+    await new Promise((r) => setTimeout(r, 100));
+    const rosters = b.messages.filter((m): m is Extract<ServerMessage, { t: "roster" }> => m.t === "roster");
+    expect(new Map(rosters[rosters.length - 1].characters).get(wa.id)).toBe("hazmat");
     a.socket.close();
     b.socket.close();
   });

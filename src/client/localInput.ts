@@ -78,6 +78,7 @@ export class LocalInput {
   onToggleNetwork: () => void = () => {};
   /** Gamepad D-pad down while the menu is open: next graphics setting. */
   onCycleGraphics: () => void = () => {};
+  onCycleCharacter: () => void = () => {};
   /** Gamepad B while the menu is open: next match rules. */
   onCycleMatch: () => void = () => {};
   /** Gamepad LT (-1) / RT (+1) while the menu is open: controller look speed. */
@@ -224,6 +225,7 @@ export class LocalInput {
       else if (justPressed(PAD_RT)) this.onChangeStickSpeed(1);
       else if (justPressed(PAD_R3)) this.onToggleAimAssist();
       else if (justPressed(PAD_L3)) this.onToggleRumble();
+      else if (justPressed(PAD_VIEW)) this.onCycleCharacter();
       else if (otherJustPressed()) this.onActivate();
     } else if (justPressed(PAD_MENU)) {
       this.onDeactivate();

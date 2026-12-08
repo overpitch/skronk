@@ -1,5 +1,6 @@
 import maps from "virtual:maps";
-import { RIGS, loadRig } from "./render/rigs";
+import { RIGS } from "./render/rigs";
+import { PLAYER_CHARACTERS, botCharacter, characterLabel } from "./characters";
 import { buildNavGraph, type NavGraph } from "./bots/nav";
 import { Bot } from "./bots/bot";
 import { personalityFor } from "./bots/personality";
@@ -64,7 +65,7 @@ async function start() {
     status.textContent = `Joining ${url}…`;
     // ?lag=ms pretends the connection is that slow (round trip), to try out prediction at home.
     const lag = Math.max(0, Math.min(1000, Number(params.get("lag")) || 0));
-    const joined = await NetClient.connect(url, settings.name || undefined, lag);
+    const joined = await NetClient.connect(url, settings.name || undefined, settings.character, lag);
     net = joined.net;
     localId = joined.welcome.id;
     serverMap = joined.welcome.map;
@@ -76,7 +77,8 @@ async function start() {
   // Address options override the menu's saved choices for this visit (handy for testing):
   // ?bots=N bots that roam and fight; ?difficulty=beginner|easy|normal|hard instead of the menu's;
   // ?navdebug draws the bots' walk graph; ?mute plays no sound.
-  // ?showcase: one soldier standing still in front of you, cycling its poses, to walk round and look at.
+  // ?showcase: one character standing still in front of you, cycling its poses, to walk round and look at
+  // (C: the next character). ?character=<id> looks like that one this visit (src/render/rigs.ts; none: the built body).
   const showcase = !net && params.has("showcase");
   const botCount = showcase ? 0 : net ? 0 : params.has("bots") ? Math.max(0, Math.min(MAX_BOTS, Number(params.get("bots")) || 0)) : settings.bots;
   const difficultyParam = DIFFICULTIES.find((d) => d.id === params.get("difficulty")) ?? null;
@@ -202,19 +204,28 @@ async function start() {
   renderer.loadLevel(level);
   if (nav && navDebug) renderer.setDebugLines(...navLines(nav));
   window.addEventListener("resize", () => renderer.resize());
-  // Trial: rigged player models (`?rig=soldier`).
-  const rigName = params.get("rig") ?? (showcase ? "soldier" : null);
+  // Who looks like whom: you by the menu (or ?character=), bots as robots, everyone else as the server says.
+  const characterParam = params.get("character");
+  let myCharacter: string | null =
+    characterParam === "none" ? null : characterParam && RIGS[characterParam] ? characterParam : settings.character;
+  renderer.useCharacters((id) => {
+    if (id === localId || id === showcaseId) return myCharacter;
+    if (net) return net.characters.get(id) ?? null;
+    const bot = fighters.findIndex((b) => b.id === id);
+    if (bot >= 0) return botCharacter(bot);
+    return dummies.some((d) => d.id === id) ? botCharacter(1) : null;
+  }, assets);
   if (showcaseId !== null) renderer.showcase(showcaseId);
-  // A caption naming the showcase pose, top centre.
+  // A caption naming the showcase character and pose, top centre.
   const showcaseLabel = showcaseId !== null ? document.body.appendChild(document.createElement("div")) : null;
   if (showcaseLabel) {
     showcaseLabel.style.cssText =
       "position:fixed;top:14px;left:50%;transform:translateX(-50%);color:#e8ecf4;font:600 18px system-ui,sans-serif;text-shadow:0 1px 3px #000;pointer-events:none;z-index:5";
-  }
-  if (rigName && RIGS[rigName]) {
-    loadRig(RIGS[rigName], assets)
-      .then((asset) => renderer.useRig(asset))
-      .catch((err) => console.error("rig failed to load", err));
+    // C: the next character (every model, bots' included).
+    const all = Object.keys(RIGS);
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "KeyC") myCharacter = all[(all.indexOf(myCharacter ?? "") + 1) % all.length];
+    });
   }
   // Dev server only: handles for poking at the renderer and world from the console (effects, looks).
   if (import.meta.env.DEV) (window as unknown as { skronk: unknown }).skronk = { renderer, world };
@@ -256,6 +267,7 @@ async function start() {
   const stickValue = document.getElementById("stick-sens-value")!;
   const assistButton = document.getElementById("aim-assist") as HTMLButtonElement;
   const rumbleButton = document.getElementById("rumble") as HTMLButtonElement;
+  const characterButton = document.getElementById("character") as HTMLButtonElement;
   sensSlider.min = String(MOUSE_SENSITIVITY_RANGE.min);
   sensSlider.max = String(MOUSE_SENSITIVITY_RANGE.max);
   sensSlider.step = String(MOUSE_SENSITIVITY_RANGE.step);
@@ -272,6 +284,7 @@ async function start() {
     assistButton.setAttribute("aria-pressed", String(settings.aimAssist));
     rumbleButton.textContent = `Rumble: ${settings.rumble ? "On" : "Off"}`;
     rumbleButton.setAttribute("aria-pressed", String(settings.rumble));
+    characterButton.textContent = `Character: ${myCharacter ? characterLabel(myCharacter) : "built body"}`;
     invertButton.textContent = `Invert look: ${settings.invertLook ? "On" : "Off"}`;
     invertButton.setAttribute("aria-pressed", String(settings.invertLook));
     mapButton.textContent = `Map: ${mapTitle}`;
@@ -403,6 +416,17 @@ async function start() {
     location.assign(next);
   };
   onClick(graphicsButton, cycleGraphics);
+  // Character: round the players' choices. Others see it straight away in a network game.
+  const cycleCharacter = () => {
+    const ids = PLAYER_CHARACTERS.map((c) => c.id);
+    settings.character = ids[(ids.indexOf(myCharacter ?? "") + 1) % ids.length];
+    myCharacter = settings.character;
+    net?.setCharacter(settings.character);
+    saveSettings(settings);
+    applySettings();
+  };
+  onClick(characterButton, cycleCharacter);
+  input.onCycleCharacter = cycleCharacter;
   input.onCycleGraphics = cycleGraphics;
   input.onToggleNetwork = toggleNetwork;
   // Your name, for network games. Saved as you type; takes effect next time you join.
@@ -587,7 +611,7 @@ async function start() {
     }
     const time = now / 1000;
     renderer.render({ world, localId, alpha, eye, yaw: input.yaw, pitch: input.pitch, timeSeconds: time, dt, predictedFire: !!net }, frameEvents);
-    if (showcaseLabel) showcaseLabel.textContent = `Showcase: ${renderer.showcasePose}`;
+    if (showcaseLabel) showcaseLabel.textContent = `${myCharacter ? characterLabel(myCharacter) : "Built body"}: ${renderer.showcasePose} (C: next character)`;
     if (firedNow) renderer.localShot(firedWeapon);
     // Rumble: your shots (harder for the heavy weapons), hits on you (by damage), being fragged.
     const rumbleShot = (w: WeaponId) => {

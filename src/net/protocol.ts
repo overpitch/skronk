@@ -96,15 +96,17 @@ export interface WorldSnapshot {
 
 export type ClientMessage =
   /** First message after connecting. */
-  | { t: "hello"; name?: string }
+  | { t: "hello"; name?: string; character?: string }
+  /** Changed character (src/characters.ts) mid-game. */
+  | { t: "character"; character: string }
   /** This tick's controls. `seq` counts up by one per tick. */
   | { t: "cmd"; seq: number; cmd: PlayerCommand };
 
 export type ServerMessage =
   /** Reply to hello: who you are and which map to load. */
-  | { t: "welcome"; id: PlayerId; map: string; names: [PlayerId, string][] }
-  /** Someone joined or left: everyone's names. */
-  | { t: "roster"; names: [PlayerId, string][] }
+  | { t: "welcome"; id: PlayerId; map: string; names: [PlayerId, string][]; characters?: [PlayerId, string][] }
+  /** Someone joined, left or changed character: everyone's names and characters. */
+  | { t: "roster"; names: [PlayerId, string][]; characters?: [PlayerId, string][] }
   /**
    * One tick of the world. `acks`: for each player, the `seq` of the last command the
    * server used, so that player's browser knows which of its commands are still in flight.

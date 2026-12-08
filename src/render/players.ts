@@ -15,8 +15,8 @@
 import * as THREE from "three";
 import { brighten } from "./glow";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { reach, rotateBoneWorld, type RigAsset } from "./rigs";
-import { buildArmour } from "./armour";
+import { RIGS, loadRig, reach, rotateBoneWorld, type RigAsset, type RigDef } from "./rigs";
+import { wearLook, type CharacterLook } from "./characterLook";
 import type { PlayerId } from "../sim/events";
 import { MOVE, PLAYER_MINS } from "../sim/movement";
 import type { WeaponId } from "../sim/weapons";
@@ -93,23 +93,28 @@ interface Body {
   shimmer: number;
   /** The rigged model, when one is in use (else the body is built from shapes). */
   rig: RiggedBody | null;
+  /** Which character `rig` is (null: the built body). */
+  character: string | null;
 }
 
 /** A player's copy of the rigged model: its animations and the bones the game bends. */
 interface RiggedBody {
+  def: RigDef;
   model: THREE.Object3D;
   mixer: THREE.AnimationMixer;
   idle: THREE.AnimationAction;
   walk: THREE.AnimationAction;
   run: THREE.AnimationAction;
+  sprint: THREE.AnimationAction;
   jump: THREE.AnimationAction;
   death: THREE.AnimationAction;
   spine: THREE.Object3D;
   head: THREE.Object3D;
   rightArm: THREE.Object3D[];
   leftArm: THREE.Object3D[];
-  /** This player's materials (tinted, and lit up by hits and spawn protection). */
-  mats: (THREE.MeshStandardMaterial | THREE.MeshLambertMaterial)[];
+  /** This player's copies of the materials (their rim colour, their hit flash). */
+  mats: THREE.Material[];
+  look: CharacterLook;
   dead: boolean;
 }
 
@@ -153,31 +158,59 @@ export class PlayerModels {
     for (const m of [this.visorMat, this.railMat, this.goldMat, this.redGlowMat, this.violetMat, this.limeMat]) brighten(m, k);
   }
 
-  private rigAsset: RigAsset | null = null;
-  /** How much brighter than white glowing armour lines are drawn. */
+  /** How much brighter than white glowing parts of a model are drawn. */
   private glowBoost = 1;
+  private assets = new Map<string, RigAsset>();
+  private loading = new Set<string>();
+  private assetsRoot = "";
+  private characterOf: (id: PlayerId) => string | null = () => null;
 
-  /** Use a rigged model for every body from now on (null: back to the built ones). */
-  useRig(asset: RigAsset | null) {
-    this.rigAsset = asset;
-    for (const [id, b] of this.bodies) {
-      this.scene.remove(b.root);
-      b.bodyMat.dispose();
-      this.bodies.delete(id);
+  /**
+   * Bodies from now on are characters: `characterOf` says whose is which (null or
+   * unknown: the built body). Each character loads the first time someone needs
+   * it; until then that player has the built body.
+   */
+  useCharacters(characterOf: (id: PlayerId) => string | null, assetsRoot: string) {
+    this.characterOf = characterOf;
+    this.assetsRoot = assetsRoot;
+  }
+
+  /** The character to draw for `id` now: theirs if it's loaded (starting the load if not). */
+  private characterFor(id: PlayerId): string | null {
+    const want = this.characterOf(id);
+    if (!want || !RIGS[want]) return null;
+    if (this.assets.has(want)) return want;
+    if (!this.loading.has(want)) {
+      this.loading.add(want);
+      loadRig(RIGS[want], this.assetsRoot, !this.detailed)
+        .then((asset) => this.assets.set(want, asset))
+        .catch((err) => console.error(`character ${want} failed to load`, err));
     }
+    return null;
+  }
+
+  private drop(id: PlayerId, b: Body) {
+    this.scene.remove(b.root);
+    b.bodyMat.dispose();
+    for (const m of b.rig?.mats ?? []) m.dispose();
+    this.bodies.delete(id);
   }
 
   /** Make sure a body exists for each id in `ids`, and remove the rest. */
   sync(ids: Iterable<PlayerId>, teamOf: (id: PlayerId) => number) {
     const keep = new Set(ids);
-    for (const [id, b] of this.bodies) {
-      if (keep.has(id)) continue;
-      this.scene.remove(b.root);
-      b.bodyMat.dispose();
-      this.bodies.delete(id);
-    }
+    for (const [id, b] of this.bodies) if (!keep.has(id)) this.drop(id, b);
     for (const id of keep) {
-      if (!this.bodies.has(id)) this.bodies.set(id, this.withRig(this.build(id, teamOf(id))));
+      const character = this.characterFor(id);
+      const b = this.bodies.get(id);
+      if (b && b.character === character) continue;
+      // New, or their character changed (or just finished loading): build afresh.
+      const layer = b?.root.userData.layer as number | undefined;
+      if (b) this.drop(id, b);
+      const fresh = this.build(id, teamOf(id));
+      if (character) this.withRig(fresh, character);
+      this.bodies.set(id, fresh);
+      if (layer !== undefined) this.setLayer(id, layer);
     }
   }
 
@@ -218,7 +251,7 @@ export class PlayerModels {
     const glow = s.shielded && s.alive ? 0.3 + 0.2 * Math.sin(b.shimmer * 14) : 0;
     b.bodyMat.emissiveIntensity = Math.max(glow, (b.flash / HIT_FLASH_SECONDS) * 0.8);
     if (b.rig) {
-      for (const m of b.rig.mats) m.emissiveIntensity = b.bodyMat.emissiveIntensity * 0.6;
+      b.rig.look.flash.value = b.bodyMat.emissiveIntensity * 0.6;
       this.animateRig(b, b.rig, dt);
       return;
     }
@@ -470,16 +503,16 @@ export class PlayerModels {
       deadFor: -1,
       shimmer: 0,
       rig: null,
+      character: null,
     };
   }
 
   /**
-   * With a rigged model in use: the built body is hidden (all but the gun) and the
-   * model stands in its place, with the gun at the model's shoulder height.
+   * Dresses a body as a character: the built body is hidden (all but the gun) and
+   * the model stands in its place, with the gun at the model's shoulder height.
    */
-  private withRig(b: Body): Body {
-    const asset = this.rigAsset;
-    if (!asset) return b;
+  private withRig(b: Body, character: string) {
+    const asset = this.assets.get(character)!;
     const def = asset.def;
     b.root.traverse((o) => {
       if (!(o as THREE.Mesh).isMesh) return;
@@ -488,8 +521,10 @@ export class PlayerModels {
       if (!inGun) o.visible = false;
     });
     const model = cloneSkinned(asset.scene);
-    const mats: RiggedBody["mats"] = [];
-    const swapped = new Map<THREE.Material, RiggedBody["mats"][number]>();
+    const look: CharacterLook = { rim: { value: b.bodyMat.color }, flash: { value: 0 } };
+    const rimStrength = this.detailed ? 1 : 0.8;
+    const mats: THREE.Material[] = [];
+    const swapped = new Map<THREE.Material, THREE.MeshStandardMaterial | THREE.MeshLambertMaterial>();
     model.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -499,22 +534,26 @@ export class PlayerModels {
       const old = mesh.material as THREE.MeshStandardMaterial;
       let m = swapped.get(old);
       if (!m) {
-        // Each player gets their own copy (their colour, their hit flash); Light draws them plain lit.
-        m = this.detailed ? old.clone() : new THREE.MeshLambertMaterial({ color: old.color, map: old.map });
-        if (def.suit !== undefined) m.color.set(def.suit).multiplyScalar(old.name.includes("Joint") ? 0.6 : 1);
-        else if (old.name === def.tint) m.color.copy(b.bodyMat.color);
-        m.emissive = new THREE.Color(0xffffff);
-        m.emissiveIntensity = 0;
+        // Each player gets their own copy (their rim colour, their hit flash); Light draws them plain lit.
+        m = this.detailed
+          ? old.clone()
+          : new THREE.MeshLambertMaterial({ color: old.color, map: old.map, emissive: old.emissive, emissiveMap: old.emissiveMap });
+        if (old.emissiveMap) m.emissiveIntensity = old.emissiveIntensity * this.glowBoost;
+        // Mixamo marks some skins see-through; draw them solid, hair edges cut out.
+        if (old.transparent) {
+          m.transparent = false;
+          m.alphaTest = 0.5;
+          m.depthWrite = true;
+        }
+        wearLook(m, look, rimStrength);
         swapped.set(old, m);
         mats.push(m);
       }
       mesh.material = m;
     });
-    if (def.armour) this.armour(model, b.bodyMat.color, mats);
     b.fall.add(model);
-    // three drops dots from glTF node names (UpperArm.R becomes UpperArmR).
     const bone = (name: string) => {
-      const found = model.getObjectByName(name) ?? model.getObjectByName(name.replace(/[.]/g, ""));
+      const found = model.getObjectByName(name);
       if (!found) throw new Error(`rig ${def.file}: no bone ${name}`);
       return found;
     };
@@ -528,11 +567,13 @@ export class PlayerModels {
       return a;
     };
     const rig: RiggedBody = {
+      def,
       model,
       mixer,
       idle: action(def.clips.idle),
       walk: action(def.clips.walk),
       run: action(def.clips.run),
+      sprint: action(def.clips.sprint),
       jump: action(def.clips.jump),
       death: action(def.clips.death),
       spine: bone(def.bones.spine),
@@ -540,6 +581,7 @@ export class PlayerModels {
       rightArm: def.bones.rightArm.map(bone),
       leftArm: def.bones.leftArm.map(bone),
       mats,
+      look,
       dead: false,
     };
     rig.jump.paused = true;
@@ -551,49 +593,17 @@ export class PlayerModels {
     b.aim.parent!.worldToLocal(shoulder);
     b.aim.position.z = shoulder.z;
     b.rig = rig;
-    return b;
-  }
-
-  /** Pins armour plates to the model's bones (in its rest pose, before it's placed). */
-  private armour(model: THREE.Object3D, color: THREE.Color, mats: RiggedBody["mats"]) {
-    model.updateMatrixWorld(true);
-    const plate = this.detailed
-      ? new THREE.MeshStandardMaterial({ color: 0x2b3038, metalness: 0.65, roughness: 0.38, flatShading: true })
-      : new THREE.MeshLambertMaterial({ color: 0x3a4048, flatShading: true });
-    const paint = this.detailed
-      ? new THREE.MeshStandardMaterial({ color, metalness: 0.3, roughness: 0.45, flatShading: true })
-      : new THREE.MeshLambertMaterial({ color, flatShading: true });
-    const glow = new THREE.MeshBasicMaterial({ color: color.clone().lerp(new THREE.Color(0xffffff), 0.12) });
-    brighten(glow, this.glowBoost);
-    for (const m of [plate, paint]) {
-      m.emissive = new THREE.Color(0xffffff);
-      m.emissiveIntensity = 0;
-      mats.push(m);
-    }
-    const joint = (name: string) => {
-      const bone = model.getObjectByName(name);
-      if (!bone) throw new Error(`armour: no bone ${name}`);
-      return bone.getWorldPosition(new THREE.Vector3());
-    };
-    const inv = new THREE.Matrix4();
-    for (const { bone: name, mesh } of buildArmour(joint, { plate, paint, glow })) {
-      const bone = model.getObjectByName(name)!;
-      mesh.updateMatrix();
-      inv.copy(bone.matrixWorld).invert().multiply(mesh.matrix);
-      inv.decompose(mesh.position, mesh.quaternion, mesh.scale);
-      if (this.castShadows) mesh.castShadow = true;
-      bone.add(mesh);
-    }
+    b.character = character;
   }
 
   private animateRig(b: Body, r: RiggedBody, dt: number) {
     const s = b.state;
-    const def = this.rigAsset!.def;
+    const def = r.def;
     const set = (a: THREE.AnimationAction, w: number) => a.setEffectiveWeight(w);
     if (!s.alive) {
       if (!r.dead) {
         r.dead = true;
-        for (const a of [r.idle, r.walk, r.run, r.jump]) set(a, 0);
+        for (const a of [r.idle, r.walk, r.run, r.sprint, r.jump]) set(a, 0);
         r.death.reset();
         set(r.death, 1);
         r.death.play();
@@ -625,16 +635,20 @@ export class PlayerModels {
     b.legAngle += ((speed > 20 ? angle : 0) - b.legAngle) * ease;
     b.air += ((s.onGround ? 0 : 1) - b.air) * ease;
 
-    // Blend idle, walk and run by speed; the jump pose while in the air.
+    // Blend idle, walk, run and sprint by speed; the jump pose while in the air.
+    const between = (v: number, a: number, b: number) => Math.max(0, Math.min(1, (v - a) / (b - a)));
     const moving = Math.min(1, speed / (def.walkSpeed * 0.6));
-    const t = Math.max(0, Math.min(1, (speed - def.walkSpeed) / (def.runSpeed - def.walkSpeed)));
+    const t = between(speed, def.walkSpeed, def.runSpeed);
+    const t2 = between(speed, def.runSpeed, def.sprintSpeed);
     const ground = 1 - b.air;
     set(r.idle, (1 - moving) * ground);
     set(r.walk, moving * (1 - t) * ground);
-    set(r.run, moving * t * ground);
+    set(r.run, moving * t * (1 - t2) * ground);
+    set(r.sprint, moving * t * t2 * ground);
     set(r.jump, b.air);
     r.walk.timeScale = dir * Math.max(0.3, speed / def.walkSpeed);
     r.run.timeScale = dir * Math.max(0.5, speed / def.runSpeed);
+    r.sprint.timeScale = dir * Math.max(0.5, speed / def.sprintSpeed);
     r.jump.time = r.jump.getClip().duration * 0.45;
     r.mixer.update(dt);
 

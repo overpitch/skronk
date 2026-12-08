@@ -44,6 +44,8 @@ export function serverAddress(join: string, page: { protocol: string; hostname: 
 
 export class NetClient {
   readonly names = new Map<PlayerId, string>();
+  /** Everyone's character (src/characters.ts), as the server says. */
+  readonly characters = new Map<PlayerId, string>();
   /** Called when the connection drops, with a reason to show. */
   onClose: (reason: string) => void = () => {};
   private buffer: ReceivedSnapshot[] = [];
@@ -58,12 +60,12 @@ export class NetClient {
   ) {}
 
   /** Connects and waits for the server's welcome. */
-  static connect(url: string, name?: string, lag = 0): Promise<{ net: NetClient; welcome: Welcome }> {
+  static connect(url: string, name?: string, character?: string, lag = 0): Promise<{ net: NetClient; welcome: Welcome }> {
     return new Promise((resolve, reject) => {
       const socket = new WebSocket(url);
       const net = new NetClient(socket, lag);
       let welcomed = false;
-      socket.addEventListener("open", () => net.send({ t: "hello", name }));
+      socket.addEventListener("open", () => net.send({ t: "hello", name, character }));
       socket.addEventListener("message", (ev) => {
         if (lag > 0) setTimeout(() => receive(ev), lag / 2);
         else receive(ev);
@@ -74,11 +76,11 @@ export class NetClient {
           case "welcome":
             welcomed = true;
             net.id = msg.id;
-            net.setNames(msg.names);
+            net.setNames(msg.names, msg.characters);
             resolve({ net, welcome: { id: msg.id, map: msg.map } });
             break;
           case "roster":
-            net.setNames(msg.names);
+            net.setNames(msg.names, msg.characters);
             break;
           case "snap":
             net.buffer.push({ snap: msg.snap, ack: msg.acks.find(([id]) => id === net.id)?.[1] ?? -1 });
@@ -135,9 +137,16 @@ export class NetClient {
     return this.buffer.splice(0, count);
   }
 
-  private setNames(names: [PlayerId, string][]) {
+  private setNames(names: [PlayerId, string][], characters: [PlayerId, string][] = []) {
     this.names.clear();
     for (const [id, name] of names) this.names.set(id, name);
+    this.characters.clear();
+    for (const [id, character] of characters) this.characters.set(id, character);
+  }
+
+  /** Tells the server (and so everyone) you look like someone else now. */
+  setCharacter(character: string) {
+    this.send({ t: "character", character });
   }
 
   private send(msg: ClientMessage) {

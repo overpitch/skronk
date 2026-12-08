@@ -4,6 +4,7 @@
  */
 import type { QualitySetting } from "../render/quality";
 import { MATCH_PRESETS, type MatchPresetId } from "../sim/match";
+import { DEFAULT_CHARACTER, isPlayerCharacter } from "../characters";
 
 export type Difficulty = "beginner" | "easy" | "normal" | "hard";
 
@@ -42,6 +43,8 @@ export interface Settings {
   aimAssist: boolean;
   /** Controller rumble. */
   rumble: boolean;
+  /** Who you look like to others (src/characters.ts). */
+  character: string;
 }
 
 export const STICK_SENSITIVITY_RANGE = { min: 0.5, max: 2, step: 0.1 };
@@ -64,6 +67,7 @@ export function defaultSettings(): Settings {
     stickSensitivity: 1,
     aimAssist: true,
     rumble: true,
+    character: DEFAULT_CHARACTER,
   };
 }
 
@@ -89,6 +93,7 @@ export function loadSettings(): Settings {
     if (typeof stick === "number" && stick >= STICK_SENSITIVITY_RANGE.min && stick <= STICK_SENSITIVITY_RANGE.max) settings.stickSensitivity = stick;
     if (typeof saved.aimAssist === "boolean") settings.aimAssist = saved.aimAssist;
     if (typeof saved.rumble === "boolean") settings.rumble = saved.rumble;
+    if (isPlayerCharacter(saved.character)) settings.character = saved.character;
   } catch {
     // Unreadable storage: keep defaults.
   }

@@ -1,11 +1,13 @@
 /**
- * Rigged models (glTF with a skeleton and animations) for player bodies: what
- * each model is called inside (bones, clips, the material to tint), how it's
- * loaded, and the bone helpers that bend it to the game: the upper body turned
- * to the aim, arms reaching for the gun (two-bone IK).
+ * Rigged models (glTF with a skeleton and animations) for bodies: what each model
+ * is called inside (bones, clips), how it's loaded, and the bone helpers that bend
+ * it to the game: the upper body turned to the aim, arms reaching for the gun
+ * (two-bone IK).
  *
- * A trial for now (`?rig=soldier`); the body code in players.ts uses it in place
- * of the built-from-shapes body when one is loaded.
+ * The characters are Mixamo models converted by `tools/blender/character.py`: one
+ * skeleton for all (bones renamed without the "mixamorig:" prefix), the motions in
+ * `tools/blender/mixamo-motions.glb` (rifle idle, walk, run, sprint, jump, death)
+ * baked onto each. The zombie has Quaternius's motions (ual-motions.glb) and its own death.
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -15,12 +17,6 @@ export interface RigDef {
   file: string;
   /** Height of the body in map units once scaled (the hit box is 56). */
   height: number;
-  /** Material whose colour becomes the player's colour (when the model itself is the look). */
-  tint?: string;
-  /** Colour for the model's own materials when it's an undersuit beneath armour. */
-  suit?: number;
-  /** Armour plates pinned to the bones (armour.ts; needs its bone names). */
-  armour?: boolean;
   bones: {
     /** Turned with the aim (a share of the pitch, and back against the legs' turn). */
     spine: string;
@@ -28,29 +24,45 @@ export interface RigDef {
     rightArm: [upper: string, lower: string, hand: string];
     leftArm: [upper: string, lower: string, hand: string];
   };
-  clips: { idle: string; walk: string; run: string; jump: string; death: string };
-  /** Ground speed (units/s) at which the walk and run clips look right at normal speed. */
+  clips: { idle: string; walk: string; run: string; sprint: string; jump: string; death: string };
+  /**
+   * Ground speeds (units/s) the walk, run and sprint clips play at normal speed. A bit
+   * above the motions' own pace (game movement is quicker than life): the feet slide
+   * a little rather than the legs whirring.
+   */
   walkSpeed: number;
   runSpeed: number;
+  sprintSpeed: number;
 }
 
-export const RIGS: Record<string, RigDef> = {
-  // Quaternius's Universal Animation Library mannequin (CC0) as a dark undersuit, under our own armour.
-  soldier: {
-    file: "soldier.glb",
-    height: 54,
-    suit: 0x16181d,
-    armour: true,
-    bones: {
-      spine: "spine_02",
-      head: "Head",
-      rightArm: ["upperarm_r", "lowerarm_r", "hand_r"],
-      leftArm: ["upperarm_l", "lowerarm_l", "hand_l"],
-    },
-    clips: { idle: "Idle_Loop", walk: "Walk_Loop", run: "Sprint_Loop", jump: "Jump_Loop", death: "Death01" },
-    walkSpeed: 80,
-    runSpeed: 230,
+/** A Mixamo character converted by tools/blender/character.py. */
+const mixamo = (file: string, height = 54): RigDef => ({
+  file,
+  height,
+  bones: {
+    spine: "Spine1",
+    head: "Head",
+    rightArm: ["RightArm", "RightForeArm", "RightHand"],
+    leftArm: ["LeftArm", "LeftForeArm", "LeftHand"],
   },
+  clips: { idle: "Idle", walk: "Walk", run: "Run", sprint: "Sprint", jump: "Jump", death: "Death" },
+  walkSpeed: 80,
+  runSpeed: 250,
+  sprintSpeed: 380,
+});
+
+/** Every character by id (src/characters.ts lists who can pick which). */
+export const RIGS: Record<string, RigDef> = {
+  spectre: mixamo("spectre.glb"),
+  trooper: mixamo("trooper.glb"),
+  hazmat: mixamo("hazmat.glb"),
+  sweater: mixamo("sweater.glb"),
+  jacket: mixamo("jacket.glb"),
+  tshirt: mixamo("tshirt.glb"),
+  xbot: mixamo("xbot.glb"),
+  ybot: mixamo("ybot.glb"),
+  // Horde's shamblers.
+  zombie: mixamo("zombie.glb", 58),
 };
 
 /** A loaded model, ready to copy per player. */
@@ -61,8 +73,10 @@ export interface RigAsset {
   clips: THREE.AnimationClip[];
 }
 
-export async function loadRig(def: RigDef, assetsRoot: string): Promise<RigAsset> {
-  const gltf = await new GLTFLoader().loadAsync(`${assetsRoot}/models/${def.file}`);
+/** Loads a model; `light`: its lighter copy (fewer triangles, smaller textures; `name.light.glb`) for Light quality. */
+export async function loadRig(def: RigDef, assetsRoot: string, light = false): Promise<RigAsset> {
+  const file = light ? def.file.replace(/\.glb$/, ".light.glb") : def.file;
+  const gltf = await new GLTFLoader().loadAsync(`${assetsRoot}/models/${file}`);
   // glTF is Y-up facing +Z; the game is Z-up facing +X.
   const turned = new THREE.Group();
   // glTF x, y (up), z (forward) become the game's y (left), z (up), x (forward).
