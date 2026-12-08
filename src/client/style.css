@@ -525,3 +525,14 @@ body {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+
+/* Shown with the scores when you're fragged: how to bring them back. */
+#scores-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  opacity: 0.6;
+  text-align: center;
+}
+#scores-hint.hidden {
+  display: none;
+}

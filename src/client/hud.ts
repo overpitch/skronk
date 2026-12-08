@@ -67,6 +67,7 @@ export class Hud {
   private clock = el("match-clock");
   private protectedMsg = el("protected-msg");
   private endBox = el("match-end");
+  private scoresHint = el("scores-hint");
   private lastBox = el("last-match");
   private lastTitle = el("last-match-title");
   private lastRows = this.lastBox.querySelector("tbody")!;
@@ -126,6 +127,8 @@ export class Hud {
     this.killFeed(me, events, dt);
     this.updateScores(world, me, showScores || !me.alive || over);
     this.updateLastMatch(showScores && !over);
+    // Fragged: the scores show only until you respawn, so say how to see them again.
+    this.scoresHint.classList.toggle("hidden", showScores || over || me.alive);
     this.updateMatch(world, me);
     for (const e of events) {
       if (e.type === "hit" && e.attacker === me.id && e.victim !== me.id) this.showMarker(HIT_MARKER_SECONDS, false);
