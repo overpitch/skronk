@@ -132,6 +132,18 @@ describe("a match", () => {
     expect(a.protectedUntil).toBeGreaterThan(world.tick);
   });
 
+  it("never lets an undying player (test mode's god mode) die, though they're still hit", () => {
+    const { world, a, b } = duel({ fragLimit: 0, timeLimitTicks: 0 });
+    world.undying.add(b.id);
+    b.health = 5;
+    b.armor = 0;
+    const events = run(world, 120, { 1: aim(0) });
+    expect(events.some((e) => e.type === "hit" && e.victim === b.id)).toBe(true);
+    expect(b.alive).toBe(true);
+    expect(b.health).toBeGreaterThanOrEqual(1);
+    expect(a.frags).toBe(0);
+  });
+
   it("has no limits in free play", () => {
     const { world, a } = duel({ fragLimit: 0, timeLimitTicks: 0 });
     a.frags = 1000;

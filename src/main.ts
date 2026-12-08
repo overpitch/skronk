@@ -27,7 +27,9 @@ import { emptyCommand, type PlayerCommand } from "./sim/command";
 import type { PlayerId, SimEvent } from "./sim/events";
 import { FREE_PLAY, MATCH_PRESETS, matchPreset, REMATCH_READY_TICKS, type MatchRules } from "./sim/match";
 import { EYE_HEIGHT, PLAYER_MAXS, PLAYER_MINS } from "./sim/movement";
-import { secondsToTicks } from "./sim/tick";
+import { secondsToTicks, TICK_RATE } from "./sim/tick";
+import { TuningPanel } from "./client/tuning";
+import { VITALS } from "./sim/weapon";
 import { TICK_DT, World } from "./sim/world";
 import { canFire, cycleWeapon, WEAPONS, type Armed, type WeaponId } from "./sim/weapons";
 
@@ -125,6 +127,33 @@ async function start() {
   const names = new Map<PlayerId, string>([[localId, "yourself"]]);
   let nextId = LOCAL_PLAYER + 1;
   let nav: NavGraph | null = null;
+  // ?test: test mode (your own game only): a tuning panel beside the pause menu, P pauses the bots, god mode.
+  // Its saved values apply before the bots map the level, so their jumps match.
+  const testMode = !net && params.has("test");
+  const tuning = testMode ? new TuningPanel() : null;
+  let botsFrozen = false;
+  if (tuning) {
+    /** Map units as a 1.8 m person, the player being 56 units tall. */
+    const metres = (units: number) => (units / 56) * 1.8;
+    tuning.group(
+      "Movement",
+      [
+        { kind: "slider", key: "maxSpeed", label: "Run speed", min: 60, max: 420, step: 5, get: () => MOVE.maxSpeed, set: (v) => (MOVE.maxSpeed = v), show: (v) => `${v} · ${metres(v).toFixed(1)} m/s` },
+        { kind: "slider", key: "sprintFactor", label: "Sprint ×", min: 1, max: 2.2, step: 0.05, get: () => MOVE.sprintFactor, set: (v) => (MOVE.sprintFactor = v), show: (v) => `${v.toFixed(2)} · ${metres(v * MOVE.maxSpeed).toFixed(1)} m/s` },
+        { kind: "slider", key: "accelerate", label: "Speed-up", min: 1, max: 20, step: 0.5, get: () => MOVE.accelerate, set: (v) => (MOVE.accelerate = v) },
+        { kind: "slider", key: "friction", label: "Stopping", min: 1, max: 12, step: 0.5, get: () => MOVE.friction, set: (v) => (MOVE.friction = v) },
+        { kind: "slider", key: "airAccelerate", label: "Air control", min: 0, max: 20, step: 0.5, get: () => MOVE.airAccelerate, set: (v) => (MOVE.airAccelerate = v) },
+        { kind: "slider", key: "jumpSpeed", label: "Jump", min: 100, max: 420, step: 10, get: () => MOVE.jumpSpeed, set: (v) => (MOVE.jumpSpeed = v), show: (v) => `${v} · ${((v * v) / (2 * MOVE.gravity)).toFixed(0)} high` },
+        { kind: "slider", key: "gravity", label: "Gravity", min: 400, max: 1600, step: 20, get: () => MOVE.gravity, set: (v) => (MOVE.gravity = v) },
+        {
+          kind: "slider", key: "respawnSeconds", label: "Respawn wait", min: 0.5, max: 10, step: 0.5,
+          get: () => VITALS.respawnTicks / TICK_RATE, set: (v) => (VITALS.respawnTicks = Math.round(v * TICK_RATE)), show: (v) => `${v} s`,
+        },
+      ],
+      "Speeds in map units a second (a player is 56 tall). Bots map their jumps when the level loads: reload after changing Jump or Gravity.",
+    );
+    tuning.setVisible(true); // the menu is open at the start
+  }
   if (botCount > 0 || navDebug || world.horde) {
     status.textContent = `Mapping ${mapTitle} for bots…`;
     await new Promise((r) => setTimeout(r)); // let the status show before the build blocks
@@ -196,8 +225,28 @@ async function start() {
     if (!world.horde) return undefined;
     if (!nav) nav = buildNavGraph(level, world.collision);
     director ??= new MonsterDirector(nav);
+    if (botsFrozen) return new Map();
     return director.commands(world);
   };
+  if (tuning) {
+    const setFrozen = (on: boolean) => {
+      botsFrozen = on;
+      frozenLabel.classList.toggle("hidden", !on);
+      tuning.refresh();
+    };
+    tuning.group("Test", [
+      { kind: "toggle", label: "Pause bots (P)", get: () => botsFrozen, set: setFrozen },
+      { kind: "toggle", label: "God mode (can't die)", get: () => world.undying.has(localId), set: (v) => (v ? world.undying.add(localId) : world.undying.delete(localId)) },
+    ]);
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "KeyP" && !e.repeat && !(e.target instanceof HTMLInputElement && e.target.type === "text")) setFrozen(!botsFrozen);
+    });
+  }
+  // Shown while the bots are paused, so it's never a mystery why nobody moves.
+  const frozenLabel = document.body.appendChild(document.createElement("div"));
+  frozenLabel.className = "hidden";
+  frozenLabel.id = "frozen-label";
+  frozenLabel.textContent = "Bots paused · P to let them go";
   // Graphics quality: ?quality=full|light for this visit, else the menu's setting (Auto picks for this device).
   const qualityParam = params.get("quality");
   const qualitySetting: QualitySetting = qualityParam === "full" || qualityParam === "light" ? qualityParam : settings.quality;
@@ -240,12 +289,14 @@ async function start() {
   for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, () => sfx.unlock());
   let active = false;
   input.onActivate = () => {
+    tuning?.setVisible(false);
     active = true;
     overlay.classList.add("hidden");
     hud.setVisible(true);
     sfx.unlock(); // a click or button press is the user gesture browsers require for audio
   };
   input.onDeactivate = () => {
+    tuning?.setVisible(true);
     active = false;
     overlay.classList.remove("hidden");
     hud.setVisible(false);
@@ -580,7 +631,11 @@ async function start() {
         if (m.phase === "over" && press && !rematchHeld && world.tick - m.endTick >= REMATCH_READY_TICKS) world.rematch();
         rematchHeld = press;
         const commands = new Map<PlayerId, PlayerCommand>([[localId, mine]]);
-        for (const bot of bots) commands.set(bot.id, bot.command(world));
+        for (const bot of bots) {
+          const p = world.players.get(bot.id);
+          // Paused (test mode): they stand where they are, facing the way they were.
+          commands.set(bot.id, botsFrozen && p ? { ...emptyCommand(), yaw: p.yaw, pitch: p.pitch } : bot.command(world));
+        }
         world.step(commands, monsterCommands());
         tickEvents.push(...world.events);
       }

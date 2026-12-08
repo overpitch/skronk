@@ -114,6 +114,8 @@ export class World {
   readonly portals: Portal[] = [];
   /** What happened during the last step(). Replaced every tick. */
   events: SimEvent[] = [];
+  /** Players who can't die (test mode's god mode): hit and pushed as usual, but never below 1 health. */
+  readonly undying = new Set<PlayerId>();
   tick = 0;
   /** The match being played: its rules, whether it's over, who won. */
   match: MatchState;
@@ -1126,6 +1128,7 @@ export class World {
     victim.health -= amount - saved;
     add(victim.velocity, push, victim.velocity);
     this.events.push({ type: "hit", projectile, attacker, victim: victim.id, weapon, damage: amount, saved, pos: clone(pos), from });
+    if (victim.health <= 0 && this.undying.has(victim.id)) victim.health = 1;
     if (victim.health <= 0) this.kill(victim, attacker, weapon);
   }
 
