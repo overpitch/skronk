@@ -13,6 +13,7 @@
  * (24 above the feet), like the sim.
  */
 import * as THREE from "three";
+import { cloneGun, type GunSet } from "./gunModels";
 import { brighten } from "./glow";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { RIGS, loadRig, reach, rotateBoneWorld, type RigAsset, type RigDef } from "./rigs";
@@ -127,11 +128,18 @@ interface RiggedBody {
 /** Where the hands hold the gun, in the gun's space (as the built body's arms do). */
 const RIGHT_GRIP = new THREE.Vector3(10, -3.5, -6);
 const LEFT_GRIP = new THREE.Vector3(20, -2, -6.5);
+/** A gun model in a body's hands: where its grip sits (in the aim's space) and its size. */
+const BODY_GRIP = new THREE.Vector3(10, -3, -8.5);
+const BODY_GUN_SCALE = 0.68;
+/** The left wrist (what the arm reaches for) from where that hand holds the gun. */
+const SUPPORT_WRIST = new THREE.Vector3(-0.5, 1, -1.5);
 
 const Z = new THREE.Vector3(0, 0, 1);
 
 export class PlayerModels {
   private bodies = new Map<PlayerId, Body>();
+  /** The gun models, once loaded (the built stand-ins until then). */
+  private gunSet: GunSet | null = null;
   private geos = new Map<string, THREE.BufferGeometry>();
   private armourMat = new THREE.MeshLambertMaterial({ color: ARMOUR_COLOR });
   private gunMat = new THREE.MeshLambertMaterial({ color: GUN_COLOR });
@@ -174,6 +182,26 @@ export class PlayerModels {
    * unknown: the built body). Each character loads the first time someone needs
    * it; until then that player has the built body.
    */
+  /** Swaps every body's stand-in guns for the gun models, now and for bodies built later. */
+  useGuns(guns: GunSet) {
+    this.gunSet = guns;
+    for (const b of this.bodies.values()) this.fitGuns(b);
+  }
+
+  private fitGuns(b: Body) {
+    if (!this.gunSet) return;
+    for (const [id, g] of b.guns) {
+      const gun = this.gunSet.get(id);
+      if (!gun) continue;
+      const copy = cloneGun(gun, this.castShadows);
+      copy.scale.setScalar(BODY_GUN_SCALE);
+      copy.position.copy(BODY_GRIP);
+      g.clear();
+      g.add(copy);
+      g.userData.support = gun.support.clone().multiplyScalar(BODY_GUN_SCALE).add(BODY_GRIP).add(SUPPORT_WRIST);
+    }
+  }
+
   useCharacters(characterOf: (id: PlayerId) => string | null, assetsRoot: string) {
     this.characterOf = characterOf;
     this.assetsRoot = assetsRoot;
@@ -212,6 +240,7 @@ export class PlayerModels {
       const layer = b?.root.userData.layer as number | undefined;
       if (b) this.drop(id, b);
       const fresh = this.build(id, teamOf(id));
+      this.fitGuns(fresh);
       if (character) this.withRig(fresh, character);
       this.bodies.set(id, fresh);
       if (layer !== undefined) this.setLayer(id, layer);
@@ -740,7 +769,8 @@ export class PlayerModels {
     pole.set(0, 0, -1).addScaledVector(right, 0.7);
     reach(r.rightArm[0], r.rightArm[1], r.rightArm[2], b.gun.localToWorld(this.tmpTarget.copy(RIGHT_GRIP)), pole);
     pole.set(0, 0, -1).addScaledVector(right, -0.7);
-    reach(r.leftArm[0], r.leftArm[1], r.leftArm[2], b.gun.localToWorld(this.tmpTarget.copy(LEFT_GRIP)), pole);
+    const support = (b.guns.get(s.weapon)?.userData.support as THREE.Vector3 | undefined) ?? LEFT_GRIP;
+    reach(r.leftArm[0], r.leftArm[1], r.leftArm[2], b.gun.localToWorld(this.tmpTarget.copy(support)), pole);
   }
 
   private tmpRight = new THREE.Vector3();

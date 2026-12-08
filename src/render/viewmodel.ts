@@ -2,14 +2,15 @@
  * The first-person weapon, drawn in its own scene after the world with a cleared
  * depth buffer so it never clips into walls. Camera space: -Z forward, +Y up.
  *
- * One model per weapon, built from boxes and cylinders (no model files). A new
- * weapon in hand drops the old one out of view and raises the new one. The
- * detailed models (Full quality) add glow strips, coils and trim.
+ * One model per weapon: the gun models (`gunModels.ts`) once they've loaded, and
+ * until then stand-ins built from boxes and cylinders. A new weapon in hand drops
+ * the old one out of view and raises the new one.
  */
 import * as THREE from "three";
 import { brighten, brightenGlowParts } from "./glow";
 import { SWITCH_TICKS, type WeaponId } from "../sim/weapons";
 import { TICK_DT } from "../sim/tick";
+import { cloneGun, spinGun, type GunSet } from "./gunModels";
 
 const REST = new THREE.Vector3(4.4, -4.2, -13.5);
 /** Fixed horizontal FOV, like the world camera, so the gun sits the same on any screen shape. */
@@ -18,6 +19,13 @@ const KICK_RECOVERY = 16; // per second, exponential
 /** How far below the view a weapon goes while being swapped. */
 const SWAP_DROP = 9;
 const SWAP_SECONDS = SWITCH_TICKS * TICK_DT;
+/** Where the hand holds a gun model, in the holder's space, and how big the model is drawn. */
+const VIEW_GRIP = new THREE.Vector3(-0.4, -1.4, 3.5);
+const VIEW_GUN_SCALE = 0.46;
+/** Gun model frame (Z up, +X forward) to the view's (Y up, -Z forward). */
+const TO_VIEW = new THREE.Quaternion().setFromRotationMatrix(
+  new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0)),
+);
 
 interface Model {
   group: THREE.Group;
@@ -161,7 +169,7 @@ export class ViewModel {
         spinner.add(b);
       }
       part(new THREE.BoxGeometry(0.01, 0.01, 0.01), dark, 0, 0, 0, false).add(spinner);
-      spinner.userData.spinner = true;
+      spinner.userData.spinner = "z";
       tube(part, 1.4, 1.4, 0.8, metal, 0, 0.3, -2.4, true);
       const grip = part(box(1.7, 3.6, 2), metal, 0, -2.4, 3, false);
       grip.rotation.x = -0.35;
@@ -227,6 +235,22 @@ export class ViewModel {
     this.show("machinegun", false);
   }
 
+  /** Swaps the stand-ins for the gun models. */
+  useGuns(guns: GunSet) {
+    for (const [id, gun] of guns) {
+      const m = this.models.get(id);
+      if (!m || m.fist) continue;
+      const place = new THREE.Group();
+      place.quaternion.copy(TO_VIEW);
+      place.position.copy(VIEW_GRIP);
+      place.scale.setScalar(VIEW_GUN_SCALE);
+      place.add(cloneGun(gun));
+      m.group.clear();
+      m.group.add(place);
+      m.flashAt = gun.muzzle.clone().applyQuaternion(TO_VIEW).multiplyScalar(VIEW_GUN_SCALE).add(VIEW_GRIP);
+    }
+  }
+
   setAspect(aspect: number) {
     this.camera.aspect = aspect;
     const hfov = (HORIZONTAL_FOV_DEG * Math.PI) / 180;
@@ -266,9 +290,7 @@ export class ViewModel {
     this.holder.visible = visible;
     const m = this.models.get(weapon)!;
     // The chaingun's barrels turn with its spin.
-    m.group.traverse((o) => {
-      if (o.userData.spinner) o.rotation.z += dt * spin * 40;
-    });
+    if (spin) spinGun(m.group, dt * spin * 40);
     this.kick *= Math.exp(-KICK_RECOVERY * dt);
     this.jab *= Math.exp(-KICK_RECOVERY * 0.8 * dt);
     this.swap = Math.max(0, this.swap - dt / SWAP_SECONDS);

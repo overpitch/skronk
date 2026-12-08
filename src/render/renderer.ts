@@ -3,6 +3,7 @@
  * never writes to them. Scene is Z-up in map units, same as the simulation.
  */
 import * as THREE from "three";
+import { cloneGun, loadGuns, type GunSet } from "./gunModels";
 import type { Vec3 } from "../math/vec3";
 import type { LevelData } from "../level/types";
 import type { PlayerId, SimEvent } from "../sim/events";
@@ -42,6 +43,8 @@ const PICKUP_COLORS: Record<string, number> = {
   rocketlauncher: 0xff5a3a,
   railgun: 0x5fe6ff,
 };
+/** Weapon pickups: the gun model's size on the floor. */
+const PICKUP_GUN_SCALE = 1;
 /** View punch per shot, radians. */
 const SHOT_PUNCH: Record<WeaponId, number> = {
   fists: 0.004,
@@ -125,6 +128,7 @@ export class GameRenderer {
   private monsters: MonsterModels;
   private portals: PortalViews;
   private pickupMeshes: THREE.Object3D[] = [];
+  private pickupKinds: string[] = [];
   /** Local shots: offset from true path to the gun muzzle at the moment of firing. */
   private tracerOffsets = new Map<number, { offset: THREE.Vector3; born: number }>();
   /** Visual-only camera kick in radians (pitch up), from firing and taking hits. */
@@ -177,6 +181,8 @@ export class GameRenderer {
     this.effects = new Effects(this.scene, quality);
     this.players = new PlayerModels(this.scene, quality.detailedBodies, quality.shadows, quality.detailedWeapons, quality.glowBoost);
     this.viewModel = new ViewModel(quality.detailedWeapons, quality.glowBoost);
+    // The gun in your hands reflects the same surroundings.
+    this.viewModel.scene.environment = this.scene.environment;
     this.monsters = new MonsterModels(this.scene, quality.detailedBodies, quality.shadows, quality.glowBoost);
     this.portals = new PortalViews(this.scene, {
       maxViews: quality.maxPortalViews,
@@ -265,6 +271,7 @@ export class GameRenderer {
       mesh.userData.baseZ = p.origin.z;
       this.scene.add(mesh);
       this.pickupMeshes.push(mesh);
+      this.pickupKinds.push(p.kind);
     }
   }
 
@@ -467,6 +474,33 @@ export class GameRenderer {
   useCharacters(characterOf: (id: PlayerId) => string | null, assetsRoot: string) {
     this.players.useCharacters(characterOf, assetsRoot);
     this.monsters.useModels(assetsRoot);
+    // The gun models replace the built stand-ins in your hands, on bodies and on the floor once they're in.
+    loadGuns(assetsRoot, this.quality.richMaterials, this.quality.glowBoost)
+      .then((guns) => {
+        this.viewModel.useGuns(guns);
+        this.players.useGuns(guns);
+        this.useGunPickups(guns);
+      })
+      .catch((e) => console.warn("Gun models didn't load; keeping the stand-ins.", e));
+  }
+
+  /** Weapon pickups become the gun itself over a ring in the pickup's colour. */
+  private useGunPickups(guns: GunSet) {
+    this.pickupKinds.forEach((kind, i) => {
+      const gun = guns.get(kind as WeaponId);
+      const holder = this.pickupMeshes[i];
+      if (!gun || !holder) return;
+      const copy = cloneGun(gun, this.quality.shadows);
+      copy.scale.setScalar(PICKUP_GUN_SCALE);
+      // Centred on the pickup point, so it turns about its middle.
+      const box = new THREE.Box3().setFromObject(copy);
+      copy.position.sub(box.getCenter(new THREE.Vector3()));
+      const ringMat = new THREE.MeshBasicMaterial({ color: PICKUP_COLORS[kind] ?? 0xffffff, transparent: true, opacity: 0.7, side: THREE.DoubleSide });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(14, 15.5, 48), ringMat);
+      ring.position.z = -9;
+      holder.clear();
+      holder.add(copy, ring);
+    });
   }
 
   /** Debug overlay: coloured line segments (pairs of points), drawn through walls. Replaces any earlier set. */

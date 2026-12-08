@@ -1,0 +1,477 @@
+# Builds the game's guns from bevelled shapes and writes them to one glb.
+# usage: blender -b -P guns.py -- out.glb [preview_dir]
+#   preview_dir: also renders each gun to <dir>/<id>.png for a look.
+# Frame (Blender): map units (1 = an inch), +X forward (muzzle), +Z up, +Y left.
+# Each gun is an empty named by its weapon id with the body mesh under it, and empties
+#   <id>_grip (right hand), <id>_support (left hand), <id>_muzzle. The chaingun's barrels
+#   are a separate mesh, chaingun_spinner, turning about its own X axis.
+# Materials whose name starts with "glow" are drawn unlit and bright in the game.
+import bpy, math, sys
+from mathutils import Matrix, Vector, Euler
+
+args = sys.argv[sys.argv.index("--") + 1:]
+out = args[0]
+preview = args[1] if len(args) > 1 else None
+bpy.ops.wm.read_factory_settings(use_empty=True)
+
+MATS = {}
+def mat(name, color, metal=0.0, rough=0.5, emit=None):
+    if name in MATS: return MATS[name]
+    m = bpy.data.materials.new(name)
+    try: m.use_nodes = True
+    except Exception: pass
+    b = m.node_tree.nodes.get("Principled BSDF")
+    b.inputs["Base Color"].default_value = (*color, 1)
+    b.inputs["Metallic"].default_value = metal
+    b.inputs["Roughness"].default_value = rough
+    if emit:
+        b.inputs["Emission Color"].default_value = (*emit, 1)
+        b.inputs["Emission Strength"].default_value = 1.0
+    MATS[name] = m
+    return m
+
+# The palette: dark metal and polymer; colour only in small accents and lit strips.
+GUNMETAL = mat("gunmetal", (0.045, 0.048, 0.055), 0.85, 0.36)
+POLY = mat("polymer", (0.02, 0.021, 0.024), 0.0, 0.62)
+STEEL = mat("steel", (0.32, 0.33, 0.35), 1.0, 0.28)
+BORE = mat("bore", (0.004, 0.004, 0.004), 0.0, 0.9)
+RUBBER = mat("rubber", (0.012, 0.012, 0.012), 0.0, 0.85)
+BRASS = mat("brass", (0.55, 0.36, 0.11), 1.0, 0.3)
+SHELL = mat("shellred", (0.32, 0.02, 0.015), 0.0, 0.45)
+BRONZE = mat("bronze", (0.18, 0.09, 0.035), 0.9, 0.35)
+OLIVE = mat("olive", (0.07, 0.085, 0.04), 0.2, 0.55)
+CRIMSON = mat("crimson", (0.16, 0.018, 0.012), 0.5, 0.45)
+CERAMIC = mat("ceramic", (0.62, 0.64, 0.68), 0.0, 0.3)
+NAVY = mat("navy", (0.03, 0.045, 0.07), 0.8, 0.35)
+TEAL = mat("teal", (0.02, 0.09, 0.09), 0.8, 0.32)
+HAZARD = mat("hazard", (0.55, 0.38, 0.02), 0.1, 0.5)
+G_CYAN = mat("glow_cyan", (0, 0, 0), emit=(0.3, 0.85, 1.0))
+G_ORANGE = mat("glow_orange", (0, 0, 0), emit=(1.0, 0.45, 0.15))
+G_YELLOW = mat("glow_yellow", (0, 0, 0), emit=(1.0, 0.85, 0.3))
+G_LIME = mat("glow_lime", (0, 0, 0), emit=(0.6, 1.0, 0.3))
+G_RED = mat("glow_red", (0, 0, 0), emit=(1.0, 0.18, 0.15))
+G_TEAL = mat("glow_teal", (0, 0, 0), emit=(0.35, 1.0, 0.95))
+G_AMBER = mat("glow_amber", (0, 0, 0), emit=(1.0, 0.6, 0.15))
+
+
+def new_obj(name, me):
+    o = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+def cube_mesh():
+    v = [(x, y, z) for x in (-.5, .5) for y in (-.5, .5) for z in (-.5, .5)]
+    f = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    me = bpy.data.meshes.new("c")
+    me.from_pydata(v, [], f)
+    return me
+
+
+def cyl_mesh(seg, r0, r1):
+    """Along +X, length 1, centred; radius r0 at the back, r1 at the front."""
+    v, f = [], []
+    for i in range(seg):
+        a = 2 * math.pi * i / seg
+        v.append((-.5, math.cos(a) * r0, math.sin(a) * r0))
+        v.append((.5, math.cos(a) * r1, math.sin(a) * r1))
+    for i in range(seg):
+        j = (i + 1) % seg
+        f.append((2 * i, 2 * j, 2 * j + 1, 2 * i + 1))
+    f.append(tuple(2 * i for i in reversed(range(seg))))
+    f.append(tuple(2 * i + 1 for i in range(seg)))
+    me = bpy.data.meshes.new("y")
+    me.from_pydata(v, [], f)
+    return me
+
+
+class Gun:
+    def __init__(self, gid):
+        self.id = gid
+        self.root = new_obj(gid, None)
+        self.parts = []
+        self.spin = []
+        self.spin_at = None
+
+    def _add(self, me, m, loc, rot, scale, spin):
+        o = new_obj("p", me)
+        o.data.materials.append(m)
+        o.location = loc
+        o.rotation_euler = Euler(rot)
+        o.scale = scale
+        (self.spin if spin else self.parts).append(o)
+        return o
+
+    def box(self, x0, x1, w, z0, z1, m, y=0.0, rot=(0, 0, 0), spin=False):
+        """A box from x0 to x1, w wide (centred on y), z0 to z1; rot turns it about its centre."""
+        return self._add(cube_mesh(), m, ((x0 + x1) / 2, y, (z0 + z1) / 2), rot, (x1 - x0, w, z1 - z0), spin)
+
+    def cyl(self, x0, x1, r, m, y=0.0, z=0.0, r1=None, seg=18, rot=(0, 0, 0), spin=False):
+        """A cylinder (or cone, r to r1) along X from x0 to x1."""
+        r1 = r if r1 is None else r1
+        k = max(r, r1)
+        return self._add(cyl_mesh(seg, r / k, r1 / k), m, ((x0 + x1) / 2, y, z), rot, (x1 - x0, k, k), spin)
+
+    def disc(self, x, y, z, r, thick, m, axis="Z", seg=32):
+        """A flat cylinder whose axis is `axis`."""
+        rot = {"X": (0, 0, 0), "Y": (0, 0, math.pi / 2), "Z": (0, -math.pi / 2, 0)}[axis]
+        return self._add(cyl_mesh(seg, 1, 1), m, (x, y, z), rot, (thick, r, r), False)
+
+    def ring(self, x, r, minor, m, y=0.0, z=0.0, seg=28, spin=False):
+        """A torus round the X axis."""
+        me = bpy.data.meshes.new("t")
+        v, f, sm = [], [], 8
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            for j in range(sm):
+                b = 2 * math.pi * j / sm
+                rr = r + math.cos(b) * minor
+                v.append((math.sin(b) * minor, math.cos(a) * rr, math.sin(a) * rr))
+        for i in range(seg):
+            for j in range(sm):
+                a, b2 = i * sm + j, i * sm + (j + 1) % sm
+                c, d = ((i + 1) % seg) * sm + j, ((i + 1) % seg) * sm + (j + 1) % sm
+                f.append((a, c, d, b2))
+        me.from_pydata(v, [], f)
+        return self._add(me, m, (x, y, z), (0, 0, 0), (1, 1, 1), spin)
+
+    def mark(self, name, x, y, z):
+        e = new_obj(f"{self.id}_{name}", None)
+        e.location = (x, y, z)
+        e.parent = self.root
+
+    # Shared pieces.
+    def pistol_grip(self, x=0.0, m=None):
+        """A raked grip (its centre near x, z -1.8), trigger and guard; marks the hand."""
+        m = m or POLY
+        self.box(x - 1.1, x + 1.1, 1.5, -4.4, 0.6, m, rot=(0, 0.3, 0))
+        self.box(x - 1.5, x + 0.9, 1.56, -4.6, -4.0, m, rot=(0, 0.3, 0))  # heel
+        for i in range(3):  # finger ridges
+            self.box(x + 0.75, x + 1.15, 1.3, -1.4 - i * 0.9, -0.9 - i * 0.9, RUBBER, rot=(0, 0.3, 0))
+        self.box(x + 1.4, x + 4.4, 0.5, -1.35, -1.1, m)  # guard
+        self.box(x + 4.1, x + 4.4, 0.5, -1.35, 0.5, m)
+        self.box(x + 2.0, x + 2.35, 0.25, -0.9, 0.4, STEEL, rot=(0, 0.25, 0))  # trigger
+        self.mark("grip", x - 0.2, 0, -1.4)
+
+    def muzzle(self, x, z, r, y=0.0, mark=True):
+        """The dark bore at the end of a barrel, and (unless told not to) the muzzle mark."""
+        self.cyl(x - 0.3, x + 0.02, r, BORE, y=y, z=z)
+        if mark:
+            self.mark("muzzle", x, y, z)
+
+    def rail(self, x0, x1, z, w=1.2):
+        """A toothed accessory rail on top."""
+        self.box(x0, x1, w, z, z + 0.35, GUNMETAL)
+        n = int((x1 - x0) / 0.8)
+        for i in range(n):
+            xs = x0 + 0.2 + i * 0.8
+            self.box(xs, xs + 0.45, w + 0.15, z + 0.35, z + 0.6, GUNMETAL)
+
+    def finish(self, bevel=0.14):
+        """Joins the parts into one mesh (and the spinner into another), with bevelled, shaded edges."""
+        def join(objs, name, origin):
+            # Bake each part's placement into its mesh, so the joined mesh sits at the origin unscaled.
+            for o in objs:
+                o.data.transform(o.matrix_basis)
+                o.matrix_basis = Matrix.Identity(4)
+            target = objs[0]
+            with bpy.context.temp_override(active_object=target, selected_editable_objects=objs, object=target):
+                bpy.ops.object.join()
+            target.name = name
+            target.data.name = name
+            if origin is not None:
+                # Moves the mesh so its origin sits at `origin` (the spinner's axis).
+                target.data.transform(Matrix.Translation(-Vector(origin)))
+                target.location = Vector(origin)
+            target.data.shade_smooth()
+            b = target.modifiers.new("bevel", "BEVEL")
+            b.width = bevel
+            b.segments = 2
+            b.limit_method = "ANGLE"
+            b.angle_limit = math.radians(35)
+            b.harden_normals = False
+            target.modifiers.new("normals", "WEIGHTED_NORMAL").keep_sharp = True
+            target.data.set_sharp_from_angle(angle=math.radians(40))
+            target.parent = self.root
+            return target
+        join(self.parts, f"{self.id}_body", None)
+        if self.spin:
+            join(self.spin, f"{self.id}_spinner", self.spin_at)
+
+
+def machinegun():
+    g = Gun("machinegun")
+    g.box(-4, 10, 2.2, 0.6, 4.2, GUNMETAL)  # receiver
+    g.box(-3.5, 7, 2.26, 1.2, 2.2, POLY)  # lower side panel
+    g.box(5, 8.5, 0.3, 2.4, 3.4, BORE, y=1.15)  # ejection port
+    g.rail(-3, 9.5, 4.2)
+    g.box(1.5, 6, 1.5, 4.8, 6.3, GUNMETAL)  # optic body
+    g.cyl(5.9, 6.1, 0.55, G_CYAN, z=5.6, seg=16)  # lens
+    g.box(1.6, 5.9, 1.3, 6.3, 6.6, POLY)
+    g.box(10, 20, 2.5, 1.0, 4.0, POLY)  # handguard
+    for i in range(4):
+        g.box(11.5 + i * 2, 12.6 + i * 2, 2.56, 2.1, 3.0, BORE)  # vents
+    g.rail(10.5, 19.5, 4.0, 1.0)
+    g.cyl(20, 25, 0.45, STEEL, z=2.6)
+    g.cyl(25, 27.4, 0.72, GUNMETAL, z=2.6, seg=8)  # brake
+    for i in range(3):
+        g.box(25.4 + i * 0.7, 25.8 + i * 0.7, 1.5, 3.0, 3.35, BORE)
+    g.muzzle(27.4, 2.6, 0.3)
+    g.box(3.5, 6.5, 1.4, -6.0, 0.8, POLY, rot=(0, -0.22, 0))  # magazine
+    g.box(3.2, 6.8, 1.5, -6.3, -5.7, GUNMETAL, rot=(0, -0.22, 0))
+    g.pistol_grip(0)
+    g.box(-12, -4, 1.2, 2.8, 3.8, POLY)  # skeleton stock: top bar
+    g.box(-11.5, -3.6, 1.0, 0.0, 0.9, POLY, rot=(0, -0.2, 0))  # lower bar
+    g.box(-12.8, -11.6, 1.8, -0.8, 4.0, RUBBER)  # butt pad
+    for s in (1, -1):
+        g.box(0, 8.5, 0.06, 3.3, 3.55, G_CYAN, y=s * 1.12)  # lit strips
+    g.mark("support", 15, 0, 0.8)
+    g.finish()
+
+
+def shotgun():
+    g = Gun("shotgun")
+    g.box(-4, 8, 2.3, 0.5, 4.2, GUNMETAL)
+    g.box(-3, 6, 2.36, 1.0, 3.6, BRONZE)  # side plates
+    g.box(1, 5, 2.42, 2.5, 3.5, BORE)  # loading port
+    g.cyl(8, 29, 0.6, STEEL, z=3.3)  # barrel
+    g.cyl(8, 25, 0.55, GUNMETAL, z=1.9)  # magazine tube
+    g.cyl(25, 25.8, 0.62, GUNMETAL, z=1.9, seg=8)
+    g.box(24.6, 25.4, 0.8, 1.9, 3.3, GUNMETAL)  # barrel clamp
+    g.box(9, 23, 1.1, 3.9, 4.3, GUNMETAL)  # heat shield
+    for i in range(6):
+        g.box(10 + i * 2.2, 11 + i * 2.2, 1.16, 4.0, 4.25, BORE)
+    g.box(12, 20, 2.4, 0.9, 2.9, POLY)  # pump
+    for i in range(7):
+        g.box(12.6 + i * 1.05, 13.1 + i * 1.05, 2.6, 0.8, 3.0, RUBBER)
+    g.muzzle(29, 3.3, 0.45)
+    g.box(27.6, 28.4, 0.35, 3.9, 4.5, G_ORANGE)  # front sight
+    for i in range(4):  # spare shells on the left side
+        g.cyl(-2.4 + i * 1.4, -1.0 + i * 1.4, 0.4, SHELL, y=1.6, z=2.2, rot=(0, math.pi / 2, 0), seg=12)
+        g.cyl(-2.4 + i * 1.4, -1.0 + i * 1.4, 0.42, BRASS, y=1.6, z=1.25, rot=(0, math.pi / 2, 0), seg=12).scale[0] = 0.35
+    g.box(-2.8, 3.2, 0.3, 0.9, 3.3, POLY, y=1.25)  # shell carrier
+    g.pistol_grip(0)
+    g.box(-14, -4, 1.9, 0.2, 3.9, POLY, rot=(0, -0.06, 0))  # stock
+    g.box(-12, -6, 1.95, 1.0, 2.6, BORE)  # cut-out
+    g.box(-14.8, -13.8, 2.0, -1.0, 4.2, RUBBER)
+    g.box(-1, 4, 0.06, 3.7, 3.9, G_ORANGE, y=1.2)
+    g.mark("support", 16, 0, 0.6)
+    g.finish()
+
+
+def nailgun():
+    g = Gun("nailgun")
+    g.box(-5, 11, 2.8, 0.6, 4.6, GUNMETAL)
+    g.box(-4, 9, 2.86, 3.4, 4.0, HAZARD)  # stripe
+    for s in (1, -1):
+        g.cyl(11, 25, 0.48, STEEL, y=s * 0.62, z=2.7)
+        g.muzzle(25, 2.7, 0.3, y=s * 0.62, mark=False)
+    for x in (13, 17.5, 22):
+        g.box(x, x + 1, 2.4, 1.9, 3.5, GUNMETAL)  # barrel clamps
+    for i in range(7):  # cooling fins
+        g.box(12 + i * 1.5, 12.4 + i * 1.5, 2.4, 2.0, 4.2, GUNMETAL)
+    g.disc(6.0, 0, -1.1, 2.5, 2.2, GUNMETAL, axis="Z")  # nail drum
+    g.disc(6.0, 0, -1.1, 1.0, 2.4, POLY, axis="Z")
+    g.ring(6.0, 2.5, 0.12, G_YELLOW, z=-1.1).rotation_euler = Euler((0, math.pi / 2, 0))
+    g.pistol_grip(-1)
+    g.box(-12, -5, 1.6, 1.2, 4.0, POLY)
+    g.box(-12.8, -11.8, 1.8, 0.0, 4.4, RUBBER)
+    g.box(-3, 9, 0.6, 4.6, 5.0, G_YELLOW)  # top strip
+    g.mark("support", 14.5, 0, 1.0)
+    g.mark("muzzle", 25, 0, 2.7)
+    g.finish()
+
+
+def chaingun():
+    g = Gun("chaingun")
+    g.box(-7, 9, 3.8, 0.0, 5.6, GUNMETAL)
+    g.box(-6, 7, 3.86, 0.6, 2.0, POLY)
+    g.box(-4, 6, 0.8, 7.4, 8.0, POLY)  # carry handle
+    g.box(-4, -3, 0.8, 5.6, 8.0, POLY)
+    g.box(5, 6, 0.8, 5.6, 8.0, POLY)
+    g.box(-1, 7, 3.2, 1.0, 5.0, BRASS, y=2.6)  # ammo box on the left
+    g.box(-0.6, 6.6, 3.3, 3.8, 4.6, GUNMETAL, y=2.6)
+    g.cyl(9, 10.5, 2.0, GUNMETAL, z=2.8)  # motor housing
+    g.ring(10.5, 1.85, 0.15, G_AMBER, z=2.8)
+    g.pistol_grip(-2)
+    g.box(-10, -7, 3.0, 0.4, 5.2, RUBBER)  # back plate
+    g.box(-6, 8, 0.06, 4.4, 4.7, G_AMBER, y=-1.92)
+    # The spinning barrels, built round their axis.
+    g.spin_at = (0, 0, 2.8)
+    for i in range(6):
+        a = 2 * math.pi * i / 6
+        g.cyl(10.5, 30, 0.42, STEEL, y=math.cos(a) * 1.15, z=2.8 + math.sin(a) * 1.15, seg=12, spin=True)
+        g.cyl(29.7, 30.05, 0.26, BORE, y=math.cos(a) * 1.15, z=2.8 + math.sin(a) * 1.15, seg=10, spin=True)
+    for x in (16, 23.5, 28.6):
+        g.cyl(x, x + 0.9, 1.75, GUNMETAL, z=2.8, seg=6, spin=True)
+    g.cyl(10.5, 29, 0.4, GUNMETAL, z=2.8, seg=8, spin=True)  # hub
+    g.mark("support", 3.5, 0, 8.4)  # top handle
+    g.mark("muzzle", 30, 0, 2.8)
+    g.finish()
+
+
+def grenadelauncher():
+    g = Gun("grenadelauncher")
+    g.box(-4, 5, 2.4, 0.4, 4.4, GUNMETAL)
+    g.cyl(4.5, 10, 2.5, OLIVE, z=2.4, seg=6)  # revolving drum
+    for i in range(6):
+        a = 2 * math.pi * i / 6 + math.pi / 6
+        g.cyl(9.8, 10.05, 0.75, BORE, y=math.cos(a) * 1.5, z=2.4 + math.sin(a) * 1.5, seg=12)
+        zc = 2.4 + math.sin(a) * 2.28
+        g.box(5, 9.5, 0.4, zc - 0.1, zc + 0.1, BORE, y=math.cos(a) * 2.28, rot=(a, 0, 0))  # flutes
+    g.cyl(4.2, 4.6, 1.2, STEEL, z=2.4)
+    g.cyl(10, 21, 1.25, GUNMETAL, z=2.4)  # short fat barrel
+    g.cyl(17, 21.4, 1.45, POLY, z=2.4, seg=10)
+    g.muzzle(21.4, 2.4, 0.95)
+    g.box(4, 21, 0.8, 4.6, 5.1, GUNMETAL)  # top strap
+    g.box(14, 16, 0.5, 5.1, 6.2, GUNMETAL)  # sight
+    g.box(14.4, 15.6, 0.56, 5.6, 5.9, G_LIME)
+    g.box(12.5, 14.5, 1.4, -3.4, 1.0, POLY)  # front grip
+    g.pistol_grip(0)
+    g.box(-11, -4, 1.0, 3.2, 4.0, GUNMETAL)  # folding stock frame
+    g.box(-11, -4, 1.0, 0.6, 1.3, GUNMETAL, rot=(0, -0.12, 0))
+    g.box(-11.8, -10.8, 2.0, -0.6, 4.4, RUBBER)
+    for s in (1, -1):
+        g.box(-3, 4, 0.06, 3.6, 3.85, G_LIME, y=s * 1.22)
+    g.mark("support", 13.5, 0, -0.8)
+    g.finish()
+
+
+def rocketlauncher():
+    g = Gun("rocketlauncher")
+    g.cyl(-14, 22, 1.8, CRIMSON, z=3.6, seg=28)  # tube
+    g.cyl(22, 24.5, 1.8, GUNMETAL, z=3.6, r1=2.25, seg=28)  # flared front
+    g.cyl(-16.5, -14, 2.2, GUNMETAL, z=3.6, r1=1.8, seg=28)  # venturi
+    g.cyl(-16.6, -16.3, 1.9, BORE, z=3.6)
+    g.muzzle(24.5, 3.6, 1.9)
+    g.cyl(21.0, 23.6, 1.0, CRIMSON, z=3.6, r1=0.2, seg=16)  # the rocket's nose in the bore
+    for x in (-10, 2, 15):
+        g.cyl(x, x + 1.2, 1.95, GUNMETAL, z=3.6)  # bands
+    g.box(-6, 6, 0.4, 2.4, 4.6, POLY, y=-1.85)  # side panel (right)
+    g.box(-3, 3, 0.45, 3.0, 3.3, G_ORANGE, y=-1.9)
+    g.box(4, 10, 1.4, 5.2, 6.8, GUNMETAL, y=1.0)  # sight on the left
+    g.cyl(9.9, 10.1, 0.55, G_ORANGE, y=1.0, z=6.0, seg=12)
+    g.box(-1.4, 1.4, 2.0, 0.6, 1.9, GUNMETAL)  # grip mount
+    g.box(7.2, 9.2, 2.0, 0.6, 1.9, GUNMETAL)
+    g.box(7.4, 9.0, 1.4, -3.2, 0.8, POLY, rot=(0, 0.15, 0))  # front grip
+    g.pistol_grip(0)
+    g.box(-12, -7, 1.4, 0.8, 1.9, RUBBER)  # shoulder rest
+    g.mark("support", 8.2, 0, -1.0)
+    g.finish()
+
+
+def laser():
+    g = Gun("laser")
+    g.box(-9, 13, 2.6, 0.5, 4.6, CERAMIC)
+    g.box(-8, 12, 2.66, 0.9, 1.8, POLY)
+    g.box(-7, 11, 1.4, 4.6, 5.0, POLY)
+    for i in range(8):  # cooling fins
+        g.box(-5 + i * 1.6, -4.6 + i * 1.6, 1.8, 5.0, 6.0, GUNMETAL)
+    g.cyl(13, 15.5, 1.6, GUNMETAL, z=2.6, r1=1.3)
+    g.cyl(15.5, 18, 1.15, CERAMIC, z=2.6, r1=0.95)
+    g.cyl(18, 20, 0.95, GUNMETAL, z=2.6, r1=0.7)
+    for x in (15.8, 17.2):
+        g.ring(x, 1.18, 0.1, G_RED, z=2.6)
+    g.cyl(19.9, 20.15, 0.5, G_RED, z=2.6, seg=16)  # lens
+    g.mark("muzzle", 20.15, 0, 2.6)
+    g.cyl(-5, 3, 0.65, G_RED, y=1.55, z=2.2, seg=16)  # power cell, lit
+    g.box(-5.5, -4.6, 1.0, 1.4, 3.0, GUNMETAL, y=1.4)
+    g.box(2.6, 3.5, 1.0, 1.4, 3.0, GUNMETAL, y=1.4)
+    for s in (1, -1):
+        g.box(4, 12.5, 0.06, 3.6, 3.85, G_RED, y=s * 1.32)
+    g.pistol_grip(0, GUNMETAL)
+    g.box(-14, -9, 1.6, 1.0, 4.2, CERAMIC)
+    g.box(-14.7, -13.8, 1.8, -0.2, 4.4, RUBBER)
+    g.mark("support", 10, 0, 0.0)
+    g.box(8.6, 11.0, 1.6, -0.6, 0.5, POLY)  # hand stop
+    g.finish()
+
+
+def railgun():
+    g = Gun("railgun")
+    g.box(-12, 11, 2.4, 0.5, 4.6, NAVY)
+    g.box(-10, 9, 2.46, 1.0, 2.4, POLY)
+    for s in (1, -1):
+        g.box(11, 35, 0.55, 2.0, 3.7, STEEL, y=s * 0.7)  # rails
+        g.box(-6, 8, 0.8, 1.0, 3.6, GUNMETAL, y=s * 1.55)  # capacitor banks
+        g.box(-5.5, 7.5, 0.06, 2.6, 2.85, G_CYAN, y=s * 1.96)
+    g.box(11, 34.6, 0.5, 2.6, 3.1, G_CYAN)  # charge between the rails
+    for i in range(5):
+        g.ring(13.5 + i * 4.6, 1.45, 0.22, G_CYAN, z=2.85)  # coils
+        g.box(13.2 + i * 4.6, 13.8 + i * 4.6, 2.8, 1.2, 4.5, NAVY)
+    g.box(32.5, 35, 2.0, 1.4, 4.3, GUNMETAL)  # end cap
+    g.mark("muzzle", 35, 0, 2.85)
+    g.box(0, 2, 0.8, 4.6, 5.4, GUNMETAL)
+    g.box(6, 8, 0.8, 4.6, 5.4, GUNMETAL)
+    g.cyl(-2, 10, 0.85, GUNMETAL, z=6.2)  # scope
+    g.cyl(9.8, 10.05, 0.7, G_CYAN, z=6.2, seg=16)
+    g.cyl(-2.6, -2, 1.0, RUBBER, z=6.2)
+    g.pistol_grip(0)
+    g.box(-19, -12, 1.8, 0.0, 4.4, NAVY)  # stock
+    g.box(-18, -13, 1.86, 1.0, 3.0, BORE)
+    g.box(-19.8, -18.8, 2.0, -1.2, 4.8, RUBBER)
+    g.box(-16, -12.5, 1.2, 4.4, 5.4, POLY)  # cheek rest
+    g.mark("support", 9.5, 0, 0.4)
+    g.box(8, 11, 2.0, -0.2, 0.5, POLY)
+    g.finish()
+
+
+def ricochet():
+    g = Gun("ricochet")
+    g.box(-6, 9, 3.0, 0.5, 4.0, TEAL)
+    g.box(-5, 8, 3.06, 1.0, 2.2, POLY)
+    for s in (1, -1):
+        g.box(6, 16, 0.6, 2.6, 4.6, GUNMETAL, y=s * 1.9)  # cradle arms
+        g.box(13, 16, 0.66, 3.4, 3.7, G_TEAL, y=s * 1.9)
+        g.box(-4, 6, 0.06, 2.8, 3.05, G_TEAL, y=s * 1.53)
+    g.box(6, 15, 3.2, 2.4, 3.0, GUNMETAL)  # launch deck
+    g.disc(11.5, 0, 3.4, 3.0, 0.45, STEEL, axis="Z")  # the disc
+    g.disc(11.5, 0, 3.4, 1.0, 0.55, GUNMETAL, axis="Z")
+    g.ring(11.5, 3.0, 0.14, G_TEAL, z=3.4).rotation_euler = Euler((0, math.pi / 2, 0))
+    g.mark("muzzle", 15, 0, 3.4)
+    g.box(13.5, 15.5, 1.4, -2.6, 2.4, POLY, rot=(0, 0.12, 0))  # front grip
+    g.pistol_grip(0)
+    g.box(-12, -6, 1.6, 1.0, 3.6, POLY)
+    g.box(-12.8, -11.8, 1.8, -0.2, 4.2, RUBBER)
+    g.mark("support", 14.3, 0, -0.4)
+    g.finish()
+
+
+for build in (machinegun, shotgun, nailgun, chaingun, grenadelauncher, rocketlauncher, laser, railgun, ricochet):
+    build()
+
+bpy.ops.export_scene.gltf(
+    filepath=out, export_format="GLB", export_apply=True, export_yup=True,
+    export_cameras=False, export_lights=False, export_animations=False)
+tris = sum(len(o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.loop_triangles) for o in bpy.data.objects if o.type == "MESH")
+print("GUNS", out, "triangles", tris)
+
+if preview:
+    import os
+    os.makedirs(preview, exist_ok=True)
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_EEVEE"
+    sc.render.resolution_x, sc.render.resolution_y = 900, 450
+    world = bpy.data.worlds.new("w")
+    sc.world = world
+    try: world.use_nodes = True
+    except Exception: pass
+    world.node_tree.nodes["Background"].inputs[0].default_value = (0.18, 0.19, 0.21, 1)
+    for rot, energy in (((0.9, 0.2, 2.3), 4.0), ((1.2, 0, -0.9), 1.5)):
+        l = new_obj("sun", bpy.data.lights.new("sun", "SUN"))
+        l.data.energy = energy
+        l.rotation_euler = rot
+    cam = new_obj("cam", bpy.data.cameras.new("cam"))
+    cam.data.type = "ORTHO"
+    cam.data.ortho_scale = 58
+    sc.camera = cam
+    roots = [o for o in bpy.data.objects if o.parent is None and o.type == "EMPTY"]
+    for r in roots:
+        for o in roots:
+            for c in [o] + list(o.children_recursive):
+                c.hide_render = o is not r
+        # From the right, a little above and in front.
+        cam.location = (5, -60, 16)
+        cam.rotation_euler = (math.radians(75), 0, 0)
+        sc.render.filepath = os.path.join(preview, r.name + ".png")
+        bpy.ops.render.render(write_still=True)
