@@ -12,6 +12,7 @@ from mathutils import Matrix, Vector, Euler
 args = sys.argv[sys.argv.index("--") + 1:]
 out = args[0]
 preview = args[1] if len(args) > 1 else None
+only = args[2].split(",") if len(args) > 2 else None
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
 MATS = {}
@@ -85,6 +86,52 @@ def cyl_mesh(seg, r0, r1):
     return me
 
 
+def rounded(points, radius=0.3, steps=4):
+    """Rounds a closed outline's corners. Points are (x, z) or (x, z, r) to give a corner its own radius (0: sharp)."""
+    pts = [(p[0], p[1], p[2] if len(p) > 2 else radius) for p in points]
+    out = []
+    n = len(pts)
+    for i in range(n):
+        px, pz, r = pts[i]
+        if r <= 0:
+            out.append((px, pz))
+            continue
+        ax, az, _ = pts[i - 1]
+        bx, bz, _ = pts[(i + 1) % n]
+        la, lb = math.hypot(px - ax, pz - az), math.hypot(bx - px, bz - pz)
+        d = min(r, la * 0.45, lb * 0.45)
+        s0 = (px - (px - ax) / la * d, pz - (pz - az) / la * d)
+        s1 = (px + (bx - px) / lb * d, pz + (bz - pz) / lb * d)
+        for k in range(steps + 1):  # a quadratic curve through the corner
+            t = k / steps
+            out.append(((1 - t) ** 2 * s0[0] + 2 * (1 - t) * t * px + t * t * s1[0],
+                        (1 - t) ** 2 * s0[1] + 2 * (1 - t) * t * pz + t * t * s1[1]))
+    return out
+
+
+def profile_mesh(points, width):
+    """A side outline (x, z) extruded `width` across (centred on y = 0)."""
+    area = sum(points[i - 1][0] * points[i][1] - points[i][0] * points[i - 1][1] for i in range(len(points)))
+    if area < 0:
+        points = list(reversed(points))
+    n = len(points)
+    h = width / 2
+    v = [(x, -h, z) for x, z in points] + [(x, h, z) for x, z in points]
+    f = [tuple(range(n)), tuple(n + i for i in reversed(range(n)))]
+    for i in range(n):
+        j = (i + 1) % n
+        f.append((i, j, n + j, n + i))
+    me = bpy.data.meshes.new("o")
+    me.from_pydata(v, [], f)
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    return me
+
+
 class Gun:
     def __init__(self, gid):
         self.id = gid
@@ -105,6 +152,10 @@ class Gun:
     def box(self, x0, x1, w, z0, z1, m, y=0.0, rot=(0, 0, 0), spin=False):
         """A box from x0 to x1, w wide (centred on y), z0 to z1; rot turns it about its centre."""
         return self._add(cube_mesh(), m, ((x0 + x1) / 2, y, (z0 + z1) / 2), rot, (x1 - x0, w, z1 - z0), spin)
+
+    def profile(self, points, width, m, y=0.0, radius=0.3, rot=(0, 0, 0)):
+        """A part drawn as its side outline (x, z points, corners rounded) and extruded `width` across."""
+        return self._add(profile_mesh(rounded(points, radius), width), m, (0, y, 0), rot, (1, 1, 1), False)
 
     def cyl(self, x0, x1, r, m, y=0.0, z=0.0, r1=None, seg=18, rot=(0, 0, 0), spin=False):
         """A cylinder (or cone, r to r1) along X from x0 to x1."""
@@ -200,33 +251,62 @@ class Gun:
 
 
 def machinegun():
+    """A modern assault rifle: split receiver, curved magazine, octagonal handguard, holographic sight, padded stock."""
     g = Gun("machinegun")
-    g.box(-4, 10, 2.2, 0.6, 4.2, GUNMETAL)  # receiver
-    g.box(-3.5, 7, 2.26, 1.2, 2.2, POLY)  # lower side panel
-    g.box(5, 8.5, 0.3, 2.4, 3.4, BORE, y=1.15)  # ejection port
-    g.rail(-3, 9.5, 4.2)
-    g.box(1.5, 6, 1.5, 4.8, 6.3, GUNMETAL)  # optic body
-    g.cyl(5.9, 6.1, 0.55, G_CYAN, z=5.6, seg=16)  # lens
-    g.box(1.6, 5.9, 1.3, 6.3, 6.6, POLY)
-    g.box(10, 20, 2.5, 1.0, 4.0, POLY)  # handguard
-    for i in range(4):
-        g.box(11.5 + i * 2, 12.6 + i * 2, 2.56, 2.1, 3.0, BORE)  # vents
-    g.rail(10.5, 19.5, 4.0, 1.0)
-    g.cyl(20, 25, 0.45, STEEL, z=2.6)
-    g.cyl(25, 27.4, 0.72, GUNMETAL, z=2.6, seg=8)  # brake
-    for i in range(3):
-        g.box(25.4 + i * 0.7, 25.8 + i * 0.7, 1.5, 3.0, 3.35, BORE)
-    g.muzzle(27.4, 2.6, 0.3)
-    g.box(3.5, 6.5, 1.4, -6.0, 0.8, POLY, rot=(0, -0.22, 0))  # magazine
-    g.box(3.2, 6.8, 1.5, -6.3, -5.7, GUNMETAL, rot=(0, -0.22, 0))
-    g.pistol_grip(0)
-    g.box(-12, -4, 1.2, 2.8, 3.8, POLY)  # skeleton stock: top bar
-    g.box(-11.5, -3.6, 1.0, 0.0, 0.9, POLY, rot=(0, -0.2, 0))  # lower bar
-    g.box(-12.8, -11.6, 1.8, -0.8, 4.0, RUBBER)  # butt pad
+    # Upper and lower receiver, charging handle, forward assist, ejection port (right side).
+    g.profile([(-3.8, 1.8, 0.1), (9.6, 1.8, 0.1), (9.6, 3.6, 0.2), (9.0, 3.95, 0.2), (-3.4, 3.95, 0.2), (-3.8, 3.5, 0.2)], 2.05, GUNMETAL)
+    g.profile([(-4.7, 3.25), (-3.7, 3.25), (-3.7, 3.9), (-4.7, 3.9)], 1.5, GUNMETAL, radius=0.15)
+    g.cyl(-0.2, 1.4, 0.36, GUNMETAL, y=-1.05, z=3.0, seg=12)
+    g.box(3.6, 7.2, 0.08, 2.35, 3.35, BORE, y=-1.03)
+    g.profile([(-3.8, 1.8, 0.1), (9.4, 1.8, 0.1), (9.4, 1.1, 0.3), (7.4, 0.4, 0.3), (7.3, -0.9, 0.15), (3.9, -0.9, 0.15),
+               (3.7, 0.3, 0.3), (1.2, 0.5, 0.2), (-1.5, 0.5, 0.2), (-3.8, 1.2, 0.4)], 1.95, GUNMETAL)
+    g.box(4.2, 6.9, 0.06, -0.6, 1.2, POLY, y=-0.98)  # magwell panel
+    # Curved magazine and its baseplate.
+    steps = 8
+    rear = [(4.0 + 1.6 * (t / steps) ** 2, -0.9 - 6.2 * t / steps) for t in range(steps + 1)]
+    front = [(7.2 + 1.7 * (t / steps) ** 2, -0.9 - 5.7 * t / steps) for t in range(steps + 1)]
+    g.profile(rear + list(reversed(front)), 1.0, POLY, radius=0.12)
+    (rx, rz), (fx, fz) = rear[-1], front[-1]
+    g.profile([(rx - 0.15, rz + 0.25), (fx + 0.15, fz + 0.25), (fx + 0.2, fz - 0.3), (rx - 0.1, rz - 0.3)], 1.2, GUNMETAL, radius=0.15)
+    for k in (0.3, 0.55):  # ribs
+        a, b = rear[int(steps * k)], front[int(steps * k)]
+        g.profile([(a[0] + 0.3, a[1]), (b[0] - 0.3, b[1]), (b[0] - 0.3, b[1] - 0.25), (a[0] + 0.3, a[1] - 0.25)], 1.06, POLY, radius=0.05)
+    # Shaped pistol grip, trigger guard, trigger.
+    g.profile([(-1.4, 0.55, 0.1), (1.0, 0.55, 0.1), (0.75, -0.4, 0.3), (0.35, -1.3, 0.5), (0.55, -2.2, 0.5), (0.1, -3.2, 0.5),
+               (-0.2, -4.4, 0.4), (-2.6, -4.6, 0.5), (-2.2, -2.0, 0.6), (-1.9, -0.3, 0.8), (-2.0, 0.4, 0.3)], 1.3, POLY)
+    g.profile([(1.0, 0.5, 0), (1.0, -0.95, 0.3), (3.9, -0.95, 0.3), (3.9, 0.3, 0), (3.65, 0.3, 0), (3.65, -0.7, 0.15),
+               (1.25, -0.7, 0.15), (1.25, 0.5, 0)], 0.5, GUNMETAL)
+    g.profile([(2.0, 0.5), (2.35, 0.5), (2.25, -0.2), (2.45, -0.55), (2.2, -0.6), (1.95, -0.1)], 0.25, STEEL, radius=0.1)
+    # Octagonal handguard with slots and a rail, gas block, barrel, ported brake, front sight.
+    g.cyl(9.6, 21, 1.3, POLY, z=2.7, seg=8, rot=(math.pi / 8, 0, 0))
+    for k in range(5):
+        x = 11 + k * 1.9
+        g.box(x, x + 1.2, 2.46, 2.45, 2.95, BORE)
+        g.box(x, x + 1.2, 0.6, 1.4, 1.55, BORE)
+    g.rail(9.9, 20.6, 3.85, 0.9)
+    g.box(21.4, 22.3, 0.95, 2.3, 3.5, GUNMETAL)
+    g.cyl(21, 25, 0.36, STEEL, z=2.7, seg=14)
+    g.cyl(25, 27.6, 0.6, GUNMETAL, z=2.7, seg=12)
+    for k in range(3):
+        g.box(25.45 + k * 0.7, 25.85 + k * 0.7, 0.75, 3.1, 3.4, BORE)
+    g.muzzle(27.6, 2.7, 0.28)
+    g.profile([(20.1, 4.2), (21.0, 4.2), (20.8, 5.0), (20.3, 5.0)], 0.35, GUNMETAL, radius=0.1)
+    # Upper rail and a hooded holographic sight (lit reticle on the glass you look through).
+    g.rail(-3.0, 9.0, 3.95)
+    g.profile([(2.0, 4.5, 0.1), (6.8, 4.5, 0.1), (6.8, 5.4, 0.3), (6.2, 6.6, 0.5), (2.6, 6.6, 0.5), (2.0, 5.6, 0.3)], 1.7, GUNMETAL)
+    g.box(6.72, 6.9, 1.25, 4.9, 6.1, BORE)
+    g.box(1.9, 2.08, 1.25, 4.9, 6.1, BORE)
+    g.box(1.86, 1.9, 0.18, 5.45, 5.65, G_CYAN)
+    # Stock: buffer tube, a buttstock sloped for the cheek, and a curved rubber pad (no square corners at the shoulder).
+    g.cyl(-11.5, -3.8, 0.62, GUNMETAL, z=2.6, seg=16)
+    g.profile([(-6.8, 3.5, 0.6), (-13.6, 3.75, 0.8), (-13.9, -1.3, 0.8), (-12.4, -1.3, 0.6), (-8.0, 1.5, 1.2), (-6.8, 1.7, 0.4)], 1.8, POLY)
+    g.profile([(-14.6, 3.8, 0.7), (-13.7, 3.85, 0.3), (-13.95, -1.45, 0.3), (-14.9, -1.5, 0.7), (-14.85, 1.2, 2.0)], 1.9, RUBBER)
+    g.box(-8.4, -7.4, 0.6, 1.55, 2.0, GUNMETAL)  # adjustment lever
     for s in (1, -1):
-        g.box(0, 8.5, 0.06, 3.3, 3.55, G_CYAN, y=s * 1.12)  # lit strips
-    g.mark("support", 15, 0, 0.8)
-    g.finish()
+        g.box(-3.0, 2.5, 0.04, 2.6, 2.72, G_CYAN, y=s * 1.04)  # thin lit line on the upper
+    g.mark("grip", -0.7, 0, -1.6)
+    g.mark("support", 15, 0, 1.0)
+    g.finish(0.1)
 
 
 def shotgun():
@@ -465,13 +545,19 @@ if preview:
     cam.data.type = "ORTHO"
     cam.data.ortho_scale = 58
     sc.camera = cam
-    roots = [o for o in bpy.data.objects if o.parent is None and o.type == "EMPTY"]
+    roots = [o for o in bpy.data.objects if o.parent is None and o.type == "EMPTY" and (not only or o.name in only)]
+    every = [o for o in bpy.data.objects if o.parent is None and o.type == "EMPTY"]
     for r in roots:
-        for o in roots:
+        for o in every:
             for c in [o] + list(o.children_recursive):
                 c.hide_render = o is not r
-        # From the right, a little above and in front.
-        cam.location = (5, -60, 16)
-        cam.rotation_euler = (math.radians(75), 0, 0)
-        sc.render.filepath = os.path.join(preview, r.name + ".png")
-        bpy.ops.render.render(write_still=True)
+        views = [("side", "ORTHO", (5, -60, 16), (75, 0, 0))]
+        if only:
+            views.append(("three-quarter", "PERSP", (36, -50, 15), (77, 0, 35)))
+        for name, kind, loc, rot in views:
+            cam.data.type = kind
+            cam.data.lens = 50
+            cam.location = loc
+            cam.rotation_euler = tuple(math.radians(a) for a in rot)
+            sc.render.filepath = os.path.join(preview, f"{r.name}-{name}.png" if only else r.name + ".png")
+            bpy.ops.render.render(write_still=True)
