@@ -519,7 +519,7 @@ async function start() {
   let fps = 0;
   let fpsFrames = 0;
   let fpsTime = 0;
-  /** Fire or jump held last tick: on the end screen, a fresh press asks for a rematch. */
+  /** Jump held last tick: on the end screen, a fresh press asks for a rematch. */
   let rematchHeld = true;
   /**
    * The weapon you last asked for and when: further wheel steps go on from it, even
@@ -574,7 +574,8 @@ async function start() {
           firedWeapon = predicted.weapon;
         }
       } else {
-        const press = mine.fire || mine.jump;
+        // A deliberate jump, not fire: you're usually still shooting when the match ends.
+        const press = mine.jump;
         const m = world.match;
         if (m.phase === "over" && press && !rematchHeld && world.tick - m.endTick >= REMATCH_READY_TICKS) world.rematch();
         rematchHeld = press;

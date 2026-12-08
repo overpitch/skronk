@@ -67,6 +67,12 @@ export class Hud {
   private clock = el("match-clock");
   private protectedMsg = el("protected-msg");
   private endBox = el("match-end");
+  private lastBox = el("last-match");
+  private lastTitle = el("last-match-title");
+  private lastRows = this.lastBox.querySelector("tbody")!;
+  /** The last match's result, kept from its end screen for after the rematch. */
+  private lastMatch: { title: string; rows: [name: string, frags: number, deaths: number, me: boolean][] } | null = null;
+  private lastShown: unknown = null;
   private winnerText = el("match-winner");
   private rulesText = el("match-rules");
   private nextText = el("match-next");
@@ -119,6 +125,7 @@ export class Hud {
     this.hitDirections(me, events, dt);
     this.killFeed(me, events, dt);
     this.updateScores(world, me, showScores || !me.alive || over);
+    this.updateLastMatch(showScores && !over);
     this.updateMatch(world, me);
     for (const e of events) {
       if (e.type === "hit" && e.attacker === me.id && e.victim !== me.id) this.showMarker(HIT_MARKER_SECONDS, false);
@@ -397,13 +404,40 @@ export class Hud {
       setText(this.winnerText, winner);
       setText(this.rulesText, capitalise(describeRules(m.rules)));
     }
+    // Kept for after the rematch (hold Tab or View to see it again).
+    const title = m.horde ? `Last match: overrun on wave ${m.horde.wave}` : `Last match: ${m.winner === me.id ? "you won" : m.winner === null ? "no winner" : `${this.nameOf(m.winner)} won`}`;
+    const rows = [...world.players.values()]
+      .sort((a, b) => b.frags - a.frags || a.deaths - b.deaths || a.id - b.id)
+      .map((p): [string, number, number, boolean] => [p.id === me.id ? "You" : this.nameOf(p.id), p.frags, p.deaths, p.id === me.id]);
+    this.lastMatch = { title, rows };
     const since = world.tick - m.endTick;
     const next = this.networked
       ? `Next match in ${Math.max(0, Math.ceil((AUTO_REMATCH_TICKS - since) / TICK_RATE))}`
       : since >= REMATCH_READY_TICKS
-        ? "Click, Space or A for a rematch"
+        ? "Space or A for a rematch · hold Tab or View later to see this again"
         : "";
     setText(this.nextText, next);
+  }
+
+  /** The match before this one, under the live scores. */
+  private updateLastMatch(show: boolean) {
+    const last = show ? this.lastMatch : null;
+    this.lastBox.classList.toggle("hidden", !last);
+    if (!last || last === this.lastShown) return;
+    this.lastShown = last;
+    setText(this.lastTitle, last.title);
+    this.lastRows.replaceChildren(
+      ...last.rows.map(([name, frags, deaths, mine]) => {
+        const tr = document.createElement("tr");
+        if (mine) tr.className = "me";
+        for (const value of [name, String(frags), String(deaths)]) {
+          const td = document.createElement("td");
+          td.textContent = value;
+          tr.append(td);
+        }
+        return tr;
+      }),
+    );
   }
 
   /** Everyone, most frags first (fewest deaths breaks ties); you highlighted. */

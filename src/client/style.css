@@ -507,3 +507,21 @@ body {
     linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(0, 0, 0, 0.75) calc(50% - 0.5px), rgba(0, 0, 0, 0.75) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
     radial-gradient(circle at center, transparent 0, transparent 41vmin, rgba(0, 0, 0, 0.6) 42vmin, #000 44vmin);
 }
+
+/* The match before this one, under the live scores (hold Tab or View). */
+#last-match {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  opacity: 0.8;
+}
+#last-match.hidden {
+  display: none;
+}
+#last-match h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}

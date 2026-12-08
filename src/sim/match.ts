@@ -109,7 +109,7 @@ export function decideWinner(match: MatchState, tick: number, frags: readonly { 
 }
 
 /** On the end screen, a press asks for a rematch only after this long (so a shot in flight doesn't skip it). */
-export const REMATCH_READY_TICKS = secondsToTicks(3);
+export const REMATCH_READY_TICKS = secondsToTicks(5);
 /** A game server starts the next match by itself after this long on the end screen. */
 export const AUTO_REMATCH_TICKS = secondsToTicks(15);
 
