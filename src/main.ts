@@ -33,7 +33,7 @@ import { VITALS } from "./sim/weapon";
 import { TICK_DT, World } from "./sim/world";
 import { canFire, cycleWeapon, weaponById, WEAPONS, type Armed, type WeaponId } from "./sim/weapons";
 
-/** The ?allweapons test option: every weapon, full ammo. */
+/** Test mode's "All weapons" (or ?allweapons): every weapon, full ammo. */
 function armFully(p: Armed) {
   p.weapons = (1 << WEAPONS.length) - 1;
   p.ammo = WEAPONS.map((w) => w.maxAmmo);
@@ -93,8 +93,12 @@ async function start() {
   // ?dummyspeed=0..1 sets how fast they strafe (0 stands still).
   const dummiesParam = net ? 0 : params.has("dummies") ? Math.max(0, Math.min(8, Number(params.get("dummies")) || 0)) : null;
   const dummiesShoot = params.has("dummyfire");
-  // ?allweapons: every spawn comes with every weapon and full ammo (for testing; your own game only).
-  const allWeapons = params.has("allweapons");
+  // Test mode (menu button, or ?test): test mode (your own game only): a tuning panel beside the pause menu, P pauses the bots, god mode.
+  // Its saved values apply before the bots map the level, so their jumps match.
+  const testMode = !net && (settings.testMode || params.has("test"));
+  // All weapons (test mode switch, saved in this browser; or ?allweapons): every spawn comes with every
+  // weapon and full ammo. Your own game only.
+  let allWeapons = params.has("allweapons") || (testMode && localStorage.getItem("skronk.allWeapons") === "1");
   const speedParam = Number(params.get("dummyspeed"));
   const dummySpeed = params.has("dummyspeed") && Number.isFinite(speedParam) ? Math.max(0, Math.min(1, speedParam)) : DUMMY_DEFAULT_SPEED;
   const assets = `${import.meta.env.BASE_URL}assets`;
@@ -127,9 +131,6 @@ async function start() {
   const names = new Map<PlayerId, string>([[localId, "yourself"]]);
   let nextId = LOCAL_PLAYER + 1;
   let nav: NavGraph | null = null;
-  // ?test: test mode (your own game only): a tuning panel beside the pause menu, P pauses the bots, god mode.
-  // Its saved values apply before the bots map the level, so their jumps match.
-  const testMode = !net && (settings.testMode || params.has("test"));
   const tuning = testMode ? new TuningPanel() : null;
   let botsFrozen = false;
   if (tuning) {
@@ -267,6 +268,16 @@ async function start() {
     tuning.group("Test", [
       { kind: "toggle", label: "Pause bots (P)", get: () => botsFrozen, set: setFrozen },
       { kind: "toggle", label: "God mode (can't die)", get: () => world.undying.has(localId), set: (v) => (v ? world.undying.add(localId) : world.undying.delete(localId)) },
+      {
+        kind: "toggle",
+        label: "All weapons (every spawn)",
+        get: () => allWeapons,
+        set: (v) => {
+          allWeapons = v;
+          localStorage.setItem("skronk.allWeapons", v ? "1" : "0");
+          if (v) armFully(me);
+        },
+      },
     ]);
     window.addEventListener("keydown", (e) => {
       if (e.code === "KeyP" && !e.repeat && !(e.target instanceof HTMLInputElement && e.target.type === "text")) setFrozen(!botsFrozen);
