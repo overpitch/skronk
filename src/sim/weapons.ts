@@ -37,6 +37,16 @@ export interface SplashSpec {
   selfDamage: number;
 }
 
+/** Hitscan pellets and bullets losing damage with the distance they travel (portals included). */
+export interface FalloffSpec {
+  /** Full damage up to here, map units. */
+  start: number;
+  /** Down to `min` of it from here on. */
+  end: number;
+  /** Share of the damage left at `end` and beyond. */
+  min: number;
+}
+
 export interface WeaponSpec {
   id: WeaponId;
   /** Shown to players. */
@@ -47,6 +57,8 @@ export interface WeaponSpec {
   fireTicks: number;
   /** Per pellet (shotgun), per hit, or on a direct rocket hit. */
   damage: number;
+  /** Hitscan only: damage dropping with distance; null keeps it the same at any range. */
+  falloff: FalloffSpec | null;
   /** Shots per trigger pull, spread over `spread` radians around the aim. */
   pellets: number;
   spread: number;
@@ -96,6 +108,7 @@ const base = {
   lift: 0,
   recoil: 0,
   splash: null,
+  falloff: null,
   gravity: 0,
   bounce: 0,
   fuseTicks: 0,
@@ -148,7 +161,9 @@ export const WEAPONS: readonly WeaponSpec[] = [
     name: "Shotgun",
     shot: "hitscan",
     fireTicks: secondsToTicks(0.95),
-    damage: 8,
+    // Point blank, every pellet in: 110, a kill without armor. Weak past mid range.
+    damage: 10,
+    falloff: { start: 192, end: 768, min: 0.2 },
     pellets: 11,
     spread: 0.085,
     range: 4096,
@@ -415,6 +430,14 @@ export function triggerTick(p: Armed, cmd: Pick<PlayerCommand, "fire" | "weapon"
   p.ammo[p.weapon] -= spec.ammoPerShot;
   p.fireCooldown = spec.spinUpTicks > 0 ? Math.round(spec.fireTicks + (spec.spunTicks - spec.fireTicks) * p.spin) : spec.fireTicks;
   return { fired: true, dry: false, switched };
+}
+
+/** Share of a hitscan shot's damage left after travelling `distance`. */
+export function falloffShare(spec: WeaponSpec, distance: number): number {
+  const f = spec.falloff;
+  if (!f || distance <= f.start) return 1;
+  if (distance >= f.end) return f.min;
+  return 1 - (1 - f.min) * ((distance - f.start) / (f.end - f.start));
 }
 
 /**

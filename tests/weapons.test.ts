@@ -6,6 +6,7 @@ import type { SimEvent } from "../src/sim/events";
 import { EYE_HEIGHT } from "../src/sim/movement";
 import {
   cycleWeapon,
+  falloffShare,
   FISTS,
   MACHINE_GUN,
   SPAWN_AMMO,
@@ -168,6 +169,21 @@ describe("shotgun", () => {
     expect(hit?.type === "hit" && hit.damage).toBeGreaterThan(0);
     expect(hit?.type === "hit" && hit.damage).toBeLessThan(spec.damage * spec.pellets);
     expect(events.some((e) => e.type === "impact")).toBe(true); // the rest hit the wall behind
+  });
+
+  it("kills from full health point blank, but loses damage with distance", () => {
+    const spec = weaponById("shotgun");
+    const close = duel(60);
+    arm(close.a, SHOTGUN, 10);
+    run(close.world, 1, { 1: { fire: true } });
+    expect(close.b.alive).toBe(false);
+
+    // The test box is too small to stand at the far end, so check the share directly.
+    const f = spec.falloff!;
+    expect(falloffShare(spec, f.start)).toBe(1);
+    expect(falloffShare(spec, (f.start + f.end) / 2)).toBeCloseTo((1 + f.min) / 2);
+    expect(falloffShare(spec, f.end + 500)).toBe(f.min);
+    expect(falloffShare(weaponById("railgun"), 5000)).toBe(1);
   });
 });
 

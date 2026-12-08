@@ -2,7 +2,7 @@
  * The simulation. Owns all game state and advances it one fixed tick at a time
  * from player commands. No rendering, DOM or network code belongs here.
  */
-import { add, addScaled, clone, copy, cross, dot, normalize, scale, sub, vec3, type Vec3 } from "../math/vec3";
+import { add, addScaled, clone, copy, cross, dot, length, normalize, scale, sub, vec3, type Vec3 } from "../math/vec3";
 import type { CollisionBrush, LevelData, SpawnPoint } from "../level/types";
 import { CollisionWorld, type Tracer } from "./collision";
 import { emptyCommand, type PlayerCommand } from "./command";
@@ -30,7 +30,7 @@ import {
 } from "./portals";
 import { TICK_DT } from "./tick";
 import { segmentVsBox, viewDirection, VITALS, type Projectile } from "./weapon";
-import { pelletOffsets, shotSpec, SPIT, startingArms, switchWeapon, triggerTick, WEAPONS, type Armed, type WeaponSpec, type WeaponId } from "./weapons";
+import { falloffShare, pelletOffsets, shotSpec, SPIT, startingArms, switchWeapon, triggerTick, WEAPONS, type Armed, type WeaponSpec, type WeaponId } from "./weapons";
 
 export { TICK_DT, TICK_RATE } from "./tick";
 export type { PlayerId } from "./events";
@@ -678,20 +678,25 @@ export class World {
     const right = vec3(Math.sin(p.yaw), -Math.cos(p.yaw), 0);
     const up = cross(right, dir);
     const turn = (hash3(this.tick, p.id, 7) % 6283) / 1000;
-    const struck = new Map<Hittable, { pellets: number; pos: Vec3; dir: Vec3 }>();
+    const struck = new Map<Hittable, { pellets: number; damage: number; pos: Vec3; dir: Vec3 }>();
     for (const [r, u] of pelletOffsets(spec, turn)) {
       const d = normalize(vec3(dir.x + right.x * r + up.x * u, dir.y + right.y * r + up.y * u, dir.z + right.z * r + up.z * u));
       const path = this.traceShot(p.id, eye, d, spec.range, spec.radius);
       if (spec.pellets === 1) this.events.push({ type: "trail", player: p.id, weapon: spec.id, segments: path.segments });
       if (path.victim) {
+        let travelled = 0;
+        for (const [a, b] of path.segments) travelled += length(sub(b, a));
+        const damage = spec.damage * falloffShare(spec, travelled);
         const s = struck.get(path.victim);
-        if (s) s.pellets++;
-        else struck.set(path.victim, { pellets: 1, pos: path.end, dir: path.dir });
+        if (s) {
+          s.pellets++;
+          s.damage += damage;
+        } else struck.set(path.victim, { pellets: 1, damage, pos: path.end, dir: path.dir });
       } else if (path.wallNormal) {
         this.events.push({ type: "impact", projectile: -1, owner: p.id, weapon: spec.id, pos: path.end, normal: path.wallNormal });
       }
     }
-    for (const [victim, s] of struck) this.strike(victim, p.id, spec, spec.damage * s.pellets, s.pos, s.dir, -1, s.pellets);
+    for (const [victim, s] of struck) this.strike(victim, p.id, spec, Math.round(s.damage), s.pos, s.dir, -1, s.pellets);
   }
 
   /** Fists: a hit up close, or a punch off a wall or floor that pushes you away from it. */

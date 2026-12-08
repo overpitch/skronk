@@ -31,7 +31,7 @@ import { secondsToTicks, TICK_RATE } from "./sim/tick";
 import { TuningPanel } from "./client/tuning";
 import { VITALS } from "./sim/weapon";
 import { TICK_DT, World } from "./sim/world";
-import { canFire, cycleWeapon, WEAPONS, type Armed, type WeaponId } from "./sim/weapons";
+import { canFire, cycleWeapon, weaponById, WEAPONS, type Armed, type WeaponId } from "./sim/weapons";
 
 /** The ?allweapons test option: every weapon, full ammo. */
 function armFully(p: Armed) {
@@ -151,6 +151,27 @@ async function start() {
         },
       ],
       "Speeds in map units a second (a player is 56 tall). Bots map their jumps when the level loads: reload after changing Jump or Gravity.",
+    );
+    // Weapon sessions: one group per weapon, added as we tune them.
+    const shotgun = weaponById("shotgun");
+    const falloff = shotgun.falloff!;
+    const m = (units: number) => `${units} · ${metres(units).toFixed(1)} m`;
+    tuning.group(
+      "Shotgun",
+      [
+        { kind: "slider", key: "damage", label: "Per pellet", min: 2, max: 20, step: 1, get: () => shotgun.damage, set: (v) => (shotgun.damage = v), show: (v) => `${v} · ${v * shotgun.pellets} all in` },
+        { kind: "slider", key: "pellets", label: "Pellets", min: 1, max: 20, step: 1, get: () => shotgun.pellets, set: (v) => (shotgun.pellets = v) },
+        { kind: "slider", key: "spread", label: "Spread", min: 0.01, max: 0.2, step: 0.005, get: () => shotgun.spread, set: (v) => (shotgun.spread = v), show: (v) => `${((v * 180) / Math.PI).toFixed(1)}°` },
+        { kind: "slider", key: "falloffStart", label: "Full damage to", min: 0, max: 1024, step: 16, get: () => falloff.start, set: (v) => (falloff.start = Math.min(v, falloff.end)), show: m },
+        { kind: "slider", key: "falloffEnd", label: "Weakest from", min: 64, max: 2048, step: 32, get: () => falloff.end, set: (v) => (falloff.end = Math.max(v, falloff.start + 1)), show: m },
+        { kind: "slider", key: "falloffMin", label: "Weakest", min: 0, max: 1, step: 0.05, get: () => falloff.min, set: (v) => (falloff.min = v), show: (v) => `${Math.round(v * 100)}%` },
+        {
+          kind: "slider", key: "fireSeconds", label: "Between shots", min: 0.3, max: 2, step: 0.05,
+          get: () => shotgun.fireTicks / TICK_RATE, set: (v) => (shotgun.fireTicks = Math.round(v * TICK_RATE)), show: (v) => `${v.toFixed(2)} s`,
+        },
+        { kind: "slider", key: "knockback", label: "Shove per pellet", min: 0, max: 40, step: 1, get: () => shotgun.knockback, set: (v) => (shotgun.knockback = v) },
+      ],
+      "100 health; armor soaks up 2/3 of a hit while it lasts. Damage drops evenly between the two distances.",
     );
     tuning.setVisible(true); // the menu is open at the start
   }
