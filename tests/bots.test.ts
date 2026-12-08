@@ -252,7 +252,7 @@ describe("bots and pickups", () => {
   it("picks up armor in passing when it's close", () => {
     const { p, runFor } = lone([-416, 300, LEDGE], (p) => (p.armor = 0));
     runFor(4, () => p.armor > 0);
-    expect(p.armor).toBe(50);
+    expect(p.armor).toBe(100); // a fresh vest
   });
 
   it("skips a pickup that won't be back by the time it gets there", () => {

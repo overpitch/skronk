@@ -15,7 +15,8 @@ import {
   weaponIndex,
   WEAPONS,
 } from "../src/sim/weapons";
-import { World, type PlayerState } from "../src/sim/world";
+import { VITALS } from "../src/sim/weapon";
+import { vestStops, World, type PlayerState } from "../src/sim/world";
 import { chooseWeapon, lobAim } from "../src/bots/weaponChoice";
 import { loadTestMap } from "./helpers";
 
@@ -184,6 +185,29 @@ describe("shotgun", () => {
     expect(falloffShare(spec, (f.start + f.end) / 2)).toBeCloseTo((1 + f.min) / 2);
     expect(falloffShare(spec, f.end + 500)).toBe(f.min);
     expect(falloffShare(weaponById("railgun"), 5000)).toBe(1);
+  });
+
+  it("doesn't kill through a vest point blank, and wears the vest badly", () => {
+    const { world, a, b } = duel(60);
+    b.armor = VITALS.maxArmor;
+    arm(a, SHOTGUN, 10);
+    run(world, 1, { 1: { fire: true } });
+    expect(b.alive).toBe(true);
+    expect(b.armor).toBeLessThan(VITALS.maxArmor / 2);
+    // The second blast finishes them.
+    a.fireCooldown = 0;
+    run(world, 1, { 1: { fire: true } });
+    expect(b.alive).toBe(false);
+  });
+});
+
+describe("a vest", () => {
+  it("stops a fixed amount of each hit, so it matters little against big ones", () => {
+    expect(vestStops(100, 10)).toBe(VITALS.vestBlock);
+    expect(vestStops(100, 110, 11)).toBe(VITALS.vestBlock * 11); // a shotgun blast, pellet by pellet
+    expect(vestStops(100, 80)).toBe(VITALS.vestBlock); // a railgun slug
+    expect(vestStops(100, 3)).toBe(1); // never more than half a small hit (the laser)
+    expect(vestStops(0, 80)).toBe(0); // no vest
   });
 });
 
@@ -363,9 +387,8 @@ describe("where hits come from", () => {
     expect(hit?.type).toBe("hit");
     if (hit?.type !== "hit") return;
     expect(hit.from.x).toBeCloseTo(-1, 2); // the shooter is to the west
-    const soaked = hitsOn(events, 2).reduce((sum, e) => sum + (e.type === "hit" ? e.saved : 0), 0);
-    expect(soaked).toBe(50 - b.armor);
     expect(hit.saved).toBeGreaterThan(0);
+    expect(b.armor).toBeLessThan(50); // the vest wore
   });
 
   it("through a portal, it points at the portal the shot came out of", () => {
@@ -484,19 +507,8 @@ describe("weapons batch two", () => {
     expect(back).toBeDefined();
   });
 
-  it("swapper: you and whoever it hits trade places", () => {
-    const { world, a, b } = duel(500);
-    arm(a, W("swapper"));
-    const was = { a: { ...a.origin }, b: { ...b.origin } };
-    const events = run(world, 40, { 1: { fire: true } });
-    expect(events.some((e) => e.type === "swap" && e.a === 1 && e.b === 2)).toBe(true);
-    expect(a.origin.x).toBeCloseTo(was.b.x, 0);
-    expect(b.origin.x).toBeCloseTo(was.a.x, 0);
-    expect(b.health).toBe(100); // it doesn't hurt
-  });
-
-  it("keys: 0 picks the tenth slot and minus the eleventh", () => {
+  it("keys: 0 picks the tenth and last slot", () => {
     expect(WEAPONS[9].id).toBe("ricochet");
-    expect(WEAPONS[10].id).toBe("swapper");
+    expect(WEAPONS).toHaveLength(10);
   });
 });

@@ -59,9 +59,9 @@ Right-click in the 2D or 3D view → Create Point Entity, or drag from the Entit
 | `player_spawn` | `angle` (degrees, 0 = +X, 90 = +Y), `team` (0 any, 1, 2) |
 | `monster_spawn` | none: where Horde mode's monsters come in (a map without any uses the player spawns) |
 | `pickup_health` | `amount` (default 25) |
-| `pickup_armor` | `amount` (default 50) |
+| `pickup_armor` | none: always a fresh vest |
 | `pickup_ammo` | none: an ammo box tops up every gun the player holds |
-| `pickup_shotgun`, `pickup_nailgun`, `pickup_chaingun`, `pickup_grenadelauncher`, `pickup_rocketlauncher`, `pickup_laser`, `pickup_railgun`, `pickup_ricochet`, `pickup_swapper` | `amount`: ammo it comes with (default 10) |
+| `pickup_shotgun`, `pickup_nailgun`, `pickup_chaingun`, `pickup_grenadelauncher`, `pickup_rocketlauncher`, `pickup_laser`, `pickup_railgun`, `pickup_ricochet` | `amount`: ammo it comes with (default 10) |
 | `pickup_machinegun` | `amount` (default 50): machine gun ammo (everyone starts with the gun) |
 | `light` | `light` brightness (default 300), `_color` as `R G B` from 0 to 1 |
 

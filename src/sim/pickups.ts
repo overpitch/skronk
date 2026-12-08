@@ -1,5 +1,5 @@
 /**
- * Pickups placed in the level: health, armor, the ammo box, and weapons
+ * Pickups placed in the level: health, armor (a fresh vest), the ammo box, and weapons
  * (pickup_shotgun and so on, named by weapon id). A pickup is only taken when
  * it would help (no grabbing health at full health), then respawns.
  */
@@ -17,7 +17,7 @@ export const WEAPON_PICKUPS = WEAPONS.filter((_, i) => i !== FISTS).map((w) => w
 
 const RULES: Record<string, { amount: number; respawnSeconds: number }> = {
   health: { amount: 25, respawnSeconds: 20 },
-  armor: { amount: 50, respawnSeconds: 25 },
+  armor: { amount: 100, respawnSeconds: 25 },
   /** An ammo box gives every gun you hold its share (WeaponSpec.boxAmmo); `amount` isn't used. */
   ammo: { amount: 0, respawnSeconds: 15 },
   ...Object.fromEntries(WEAPON_PICKUPS.map((id) => [id, { amount: WEAPONS[weaponIndex(id)].pickupAmmo, respawnSeconds: 15 }])),
@@ -45,7 +45,8 @@ export function createPickups(markers: PickupMarker[]): PickupState[] {
     return {
       kind: m.kind,
       origin: vec3(m.origin.x, m.origin.y, m.origin.z),
-      amount: m.kind !== "ammo" && Number.isFinite(amount) && amount > 0 ? amount : (rule?.amount ?? 0),
+      // Ammo boxes and vests come whole: their `amount` key is ignored.
+      amount: m.kind !== "ammo" && m.kind !== "armor" && Number.isFinite(amount) && amount > 0 ? amount : (rule?.amount ?? 0),
       respawnTicks: secondsToTicks(rule?.respawnSeconds ?? 30),
       availableAtTick: 0,
       known: !!rule,
@@ -76,8 +77,9 @@ export function applyPickup(p: Vitals, pickup: PickupState): { taken: boolean; n
       p.health = Math.min(VITALS.maxHealth, p.health + pickup.amount);
       return yes;
     case "armor":
-      if (p.armor >= VITALS.maxArmor) return no;
-      p.armor = Math.min(VITALS.maxArmor, p.armor + pickup.amount);
+      // A fresh vest in place of a worn one.
+      if (p.armor >= pickup.amount) return no;
+      p.armor = Math.min(VITALS.maxArmor, pickup.amount);
       return yes;
     case "ammo":
       if (!ammoBoxHelps(p)) return no;

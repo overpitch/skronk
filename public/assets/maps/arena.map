@@ -266,10 +266,6 @@
 "origin" "680 -300 17"
 }
 {
-"classname" "pickup_swapper"
-"origin" "-680 -300 17"
-}
-{
 "classname" "monster_spawn"
 "origin" "-720 160 25"
 }

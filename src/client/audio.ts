@@ -67,7 +67,6 @@ export class Sfx {
           else if (e.weapon === "chaingun") this.shot(gain * 0.7, pan);
           else if (e.weapon === "laser") this.buzz(gain, pan);
           else if (e.weapon === "ricochet") this.whirr(gain, pan);
-          else if (e.weapon === "swapper") this.warble(gain, pan);
           else this.shot(gain, pan);
           break;
         }
@@ -87,12 +86,6 @@ export class Sfx {
           else if (m) this.snarl(...at(m.pos), m.kind === "runner" ? 1.8 : 1);
           break;
         }
-        case "swap":
-          if (e.a === localId || e.b === localId) {
-            this.tone("sine", 300, 1200, 0.25, 0.3);
-            this.tone("sine", 1200, 300, 0.25, 0.2, 0.05);
-          }
-          break;
         case "bounce":
           this.clink(...at(e.pos));
           break;
@@ -478,14 +471,6 @@ export class Sfx {
   private whirr(gain: number, pan: number) {
     if (gain <= 0.01) return;
     this.drop(this.out(gain, pan), 1400, 700, 0.25, 0.25, "triangle");
-  }
-
-  /** Swapper: a rising warble. */
-  private warble(gain: number, pan: number) {
-    if (gain <= 0.01) return;
-    const dest = this.out(gain, pan);
-    this.drop(dest, 200, 800, 0.3, 0.3, "sine");
-    this.drop(dest, 260, 1040, 0.3, 0.15, "triangle");
   }
 
   /** Grenade launcher: a hollow pop. */

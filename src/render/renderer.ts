@@ -38,7 +38,6 @@ const PICKUP_COLORS: Record<string, number> = {
   chaingun: 0xe0c040,
   laser: 0xff4040,
   ricochet: 0x60d0d0,
-  swapper: 0xb060ff,
   grenadelauncher: 0x6fbf4a,
   rocketlauncher: 0xff5a3a,
   railgun: 0x5fe6ff,
@@ -55,7 +54,6 @@ const SHOT_PUNCH: Record<WeaponId, number> = {
   laser: 0,
   railgun: 0.024,
   ricochet: 0.01,
-  swapper: 0.008,
 };
 const RAIL_COLOR = 0x7ff0ff;
 
@@ -363,6 +361,7 @@ export class GameRenderer {
         alive: p.alive,
         shielded: world.tick < p.protectedUntil,
         weapon: WEAPONS[p.weapon]?.id ?? "machinegun",
+        vest: p.armor > 0,
       });
     }
     this.players.update(dt);
@@ -374,7 +373,6 @@ export class GameRenderer {
     const grenades: { pos: THREE.Vector3; fuseLeft: number }[] = [];
     const spits: THREE.Vector3[] = [];
     const discs: THREE.Vector3[] = [];
-    const orbs: THREE.Vector3[] = [];
     const live = new Set<number>();
     for (const pr of world.projectiles) {
       live.add(pr.id);
@@ -393,12 +391,11 @@ export class GameRenderer {
       if (pr.weapon === "rocketlauncher") rockets.push({ id: pr.id, head, dir, travelled });
       else if (pr.weapon === "spit") spits.push(head);
       else if (pr.weapon === "ricochet") discs.push(head);
-      else if (pr.weapon === "swapper") orbs.push(head);
       else if (pr.weapon === "grenadelauncher") grenades.push({ pos: head, fuseLeft: Math.max(0, ((pr.fuse ?? world.tick) - world.tick) / 60) });
       else tracers.push({ head, dir, travelled });
     }
     for (const id of this.tracerOffsets.keys()) if (!live.has(id)) this.tracerOffsets.delete(id);
-    this.effects.update(dt, tracers, rockets, grenades, spits, discs, orbs);
+    this.effects.update(dt, tracers, rockets, grenades, spits, discs);
 
     // Pickups: hidden while waiting to respawn.
     world.pickups.forEach((pk, i) => {
@@ -461,6 +458,8 @@ export class GameRenderer {
       alive: !pose.dead,
       shielded: false,
       weapon: WEAPONS[p.weapon]?.id ?? "machinegun",
+      // Every other round of poses in a vest.
+      vest: Math.floor(time / (SHOWCASE_SECONDS * SHOWCASE_POSES.length)) % 2 === 1,
     });
   }
 
@@ -559,10 +558,6 @@ export class GameRenderer {
           else this.effects.trail(segments, RAIL_COLOR);
           break;
         }
-        case "swap":
-          // Purple sparks where each of them was.
-          for (const p of [e.aPos, e.bPos]) this.effects.splash(new THREE.Vector3(p.x, p.y, p.z), new THREE.Vector3(0, 0, 1), 0xc080ff, 28);
-          break;
         case "shielded":
           // Spawn protection soaked it up: sparks, no flinch.
           if (e.victim !== localId) this.effects.playerImpact(new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z), this.v2.copy(this.forward));

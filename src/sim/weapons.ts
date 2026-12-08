@@ -1,7 +1,7 @@
 /**
  * The weapons: what each one does, and the trigger, switching and ammo rules
  * they share: fists, machine gun, shotgun, nailgun, chaingun, grenade launcher,
- * rocket launcher, laser, railgun, Ricochet, Swapper.
+ * rocket launcher, laser, railgun, Ricochet.
  *
  * The ids are plain names, used in code and in map entities (pickup_shotgun).
  * `name` is what players see; it can change without touching anything else.
@@ -23,8 +23,7 @@ export type WeaponId =
   | "rocketlauncher"
   | "laser"
   | "railgun"
-  | "ricochet"
-  | "swapper";
+  | "ricochet";
 
 export interface SplashSpec {
   /** Reach of the blast, map units. */
@@ -87,8 +86,6 @@ export interface WeaponSpec {
   spunTicks: number;
   /** Ricochet: bounces off walls this many times without losing speed (0: stops at the first). */
   ricochets: number;
-  /** Swapper: whoever it hits trades places with whoever fired it. */
-  swaps: boolean;
   /** 0: never runs out. */
   ammoPerShot: number;
   maxAmmo: number;
@@ -116,7 +113,6 @@ const base = {
   spinUpTicks: 0,
   spunTicks: 0,
   ricochets: 0,
-  swaps: false,
   pickupAmmo: 0,
   boxAmmo: 0,
 };
@@ -291,22 +287,6 @@ export const WEAPONS: readonly WeaponSpec[] = [
     maxAmmo: 40,
     pickupAmmo: 15,
     boxAmmo: 10,
-  },
-  {
-    ...base,
-    id: "swapper",
-    name: "Swapper",
-    shot: "projectile",
-    fireTicks: secondsToTicks(1.2),
-    // A slow orb: whoever (or whatever monster) it hits trades places with you, each keeping its own speed.
-    damage: 0,
-    speed: 900,
-    radius: 6,
-    swaps: true,
-    ammoPerShot: 1,
-    maxAmmo: 10,
-    pickupAmmo: 5,
-    boxAmmo: 2,
   },
 ];
 

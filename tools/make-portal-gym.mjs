@@ -85,7 +85,6 @@ writeMap("portal_gym", {
     { classname: "pickup_nailgun", origin: "300 400 17" },
     { classname: "pickup_laser", origin: "-192 300 -239" },
     { classname: "pickup_ricochet", origin: "800 -400 17" },
-    { classname: "pickup_swapper", origin: "-850 -400 17" },
     // Horde: monsters come from the east end, round the fling pit and off the high ledge;
     // you start at the west end, with the chasm between.
     { classname: "monster_spawn", origin: "950 -180 25" },

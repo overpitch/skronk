@@ -24,7 +24,6 @@ const MAX_BLASTS = 8;
 const MAX_GRENADES = 24;
 const MAX_SPITS = 24;
 const MAX_DISCS = 16;
-const MAX_ORBS = 8;
 const BLAST_SECONDS = 0.4;
 const MAX_FLASHES = 24;
 /** Smoke left by an explosion (Full): puffs, how long they hang. */
@@ -90,9 +89,8 @@ export class Effects {
   private grenades: { ball: THREE.Mesh; blink: THREE.Sprite }[] = [];
   /** Spitters' spit: a glowing green blob. */
   private spits: THREE.Sprite[] = [];
-  /** Ricochet discs (spinning) and the Swapper's orb. */
+  /** Ricochet discs (spinning). */
   private discs: THREE.Mesh[] = [];
-  private orbs: THREE.Sprite[] = [];
   /** Fireballs. */
   private blasts: { sprite: THREE.Sprite; life: number; size: number }[] = [];
   private blastCursor = 0;
@@ -220,15 +218,6 @@ export class Effects {
       scene.add(d);
       this.discs.push(d);
     }
-    const orbTex = radialTexture("rgba(240,210,255,1)", "rgba(150,60,255,0)");
-    for (let i = 0; i < MAX_ORBS; i++) {
-      const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: orbTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-      o.scale.setScalar(16);
-      o.visible = false;
-      o.frustumCulled = false;
-      scene.add(o);
-      this.orbs.push(o);
-    }
     // Orange fire round the white-hot core flash (the core is a separate flash).
     const fireTex = radialTexture("rgba(255,190,110,1)", "rgba(255,80,15,0)");
     for (let i = 0; i < MAX_BLASTS; i++) {
@@ -255,7 +244,6 @@ export class Effects {
       ...this.rockets.map((r) => r.glow),
       ...this.grenades.map((g) => g.blink),
       ...this.spits,
-      ...this.orbs,
       ...this.flashes.map((f) => f.sprite),
     ])
       brighten(s.material, boost);
@@ -393,7 +381,6 @@ export class Effects {
     grenades: { pos: THREE.Vector3; fuseLeft: number }[] = [],
     spits: THREE.Vector3[] = [],
     discs: THREE.Vector3[] = [],
-    orbs: THREE.Vector3[] = [],
   ) {
     for (let i = 0; i < MAX_DISCS; i++) {
       const d = this.discs[i];
@@ -401,13 +388,6 @@ export class Effects {
       if (!discs[i]) continue;
       d.position.copy(discs[i]);
       d.rotation.y += dt * 30;
-    }
-    for (let i = 0; i < MAX_ORBS; i++) {
-      const o = this.orbs[i];
-      o.visible = !!orbs[i];
-      if (!orbs[i]) continue;
-      o.position.copy(orbs[i]);
-      o.material.rotation += dt * 4;
     }
     for (let i = 0; i < MAX_SPITS; i++) {
       const sp = this.spits[i];

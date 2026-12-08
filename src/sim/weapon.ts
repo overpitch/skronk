@@ -12,9 +12,16 @@ export { WEAPON } from "./weapons";
 export const VITALS = {
   startHealth: 100,
   maxHealth: 100,
+  /** A fresh vest's durability (`armor`; 0 is no vest). */
   maxArmor: 100,
-  /** Share of incoming damage armor soaks up while it lasts. */
-  armorAbsorb: 2 / 3,
+  /**
+   * A worn vest takes a fixed amount off each hit (each pellet, bullet, blast),
+   * never more than `vestMaxShare` of it: small hits are stopped, big ones barely dented.
+   */
+  vestBlock: 4,
+  vestMaxShare: 0.5,
+  /** Hits wear the vest: by what it stopped, plus this share of what got through. */
+  vestWear: 0.25,
   respawnTicks: secondsToTicks(2),
 };
 

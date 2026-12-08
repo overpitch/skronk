@@ -187,16 +187,6 @@ export class ViewModel {
       grip.rotation.x = -0.35;
     });
 
-    model("swapper", { flashAt: new THREE.Vector3(0, 0.6, -10), flashColor: 0xc080ff, kickBack: 1.4, kickPitch: 0.1 }, (part) => {
-      part(box(2.4, 2.6, 7), new THREE.MeshLambertMaterial({ color: 0x3a2e4a }), 0, 0, 1, false);
-      // A glowing orb held in prongs at the front.
-      part(new THREE.SphereGeometry(1.4, 14, 10), new THREE.MeshBasicMaterial({ color: 0xc080ff }), 0, 0.6, -5.5, false);
-      part(box(0.4, 0.4, 3.5), dark, 1.3, 0.6, -4.6);
-      part(box(0.4, 0.4, 3.5), dark, -1.3, 0.6, -4.6);
-      const grip = part(box(1.7, 3.6, 2), dark, 0, -2.4, 3, false);
-      grip.rotation.x = -0.35;
-    });
-
     model("railgun", { flashAt: new THREE.Vector3(0, 0.4, -17), flashColor: 0x9ff4ff, kickBack: 3.6, kickPitch: 0.24 }, (part) => {
       part(box(2.2, 2.6, 10), dark, 0, 0, 0.5, false);
       tube(part, 0.45, 0.5, 13, metal, 0, 0.4, -10, false);

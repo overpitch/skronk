@@ -176,7 +176,8 @@ export class Hud {
     }
 
     setText(this.health, String(Math.max(0, me.health)));
-    setText(this.armor, String(me.armor));
+    // The vest's durability; none until you pick one up.
+    setText(this.armor, me.armor > 0 ? `${me.armor}%` : "NONE");
     const spec = WEAPONS[me.weapon];
     const ammo = me.ammo[me.weapon];
     setText(this.weaponName, spec.name.toUpperCase());

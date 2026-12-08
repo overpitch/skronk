@@ -25,6 +25,8 @@ import type { WeaponId } from "../sim/weapons";
 const TEAM_COLORS: Record<number, number> = { 1: 0xc84848, 2: 0x4878c8 };
 const PLAYER_COLORS = [0xd2643c, 0x3cb4d2, 0x8ad23c, 0xd23c8a, 0xd2c83c, 0x9a6cff, 0x3cd28a, 0xe0e0e0];
 const ARMOUR_COLOR = 0x30343c;
+/** The armor vest: dark olive, matte. */
+const VEST_COLOR = 0x3b4034;
 const GUN_COLOR = 0x23262c;
 const VISOR_COLOR = 0x7fe8ff;
 const HIT_FLASH_SECONDS = 0.12;
@@ -61,6 +63,8 @@ export interface BodyState {
   shielded: boolean;
   /** The weapon in their hands. */
   weapon: WeaponId;
+  /** Wearing a vest (armor left). */
+  vest: boolean;
 }
 
 interface Body {
@@ -115,6 +119,8 @@ interface RiggedBody {
   /** This player's copies of the materials (their rim colour, their hit flash). */
   mats: THREE.Material[];
   look: CharacterLook;
+  /** The armor vest, shown while they wear one. */
+  vest: THREE.Object3D;
   dead: boolean;
 }
 
@@ -138,8 +144,6 @@ export class PlayerModels {
   private whiteMat = new THREE.MeshLambertMaterial({ color: 0xd8dce4 });
   private redGlowMat = new THREE.MeshBasicMaterial({ color: 0xff4040 });
   private cyanMat = new THREE.MeshLambertMaterial({ color: 0x9fe8e8 });
-  private violetMat = new THREE.MeshBasicMaterial({ color: 0xc080ff });
-  private violetDarkMat = new THREE.MeshLambertMaterial({ color: 0x3a2e4a });
   private limeMat = new THREE.MeshBasicMaterial({ color: 0x9cff5a });
 
   constructor(
@@ -155,7 +159,7 @@ export class PlayerModels {
   ) {
     this.glowBoost = 1 + (glowBoost - 1) * 0.5;
     const k = 1 + (glowBoost - 1) * 0.7;
-    for (const m of [this.visorMat, this.railMat, this.goldMat, this.redGlowMat, this.violetMat, this.limeMat]) brighten(m, k);
+    for (const m of [this.visorMat, this.railMat, this.goldMat, this.redGlowMat, this.limeMat]) brighten(m, k);
   }
 
   /** How much brighter than white glowing parts of a model are drawn. */
@@ -451,11 +455,6 @@ export class PlayerModels {
       block(7, 7, 1, this.cyanMat, 22, -3, -0.5), // disc in its slot
     );
     model(
-      "swapper",
-      block(4, 16, 5, this.violetDarkMat, 13, -3, -4),
-      block(3.2, 3.2, 3.2, this.violetMat, 24, -3, -3.4), // the orb
-    );
-    model(
       "railgun",
       block(3.5, 22, 4.5, this.gunMat, 14, -3, -4),
       block(2, 18, 2, this.gunMat, 33, -3, -3.2), // long barrel
@@ -493,7 +492,7 @@ export class PlayerModels {
       gun,
       guns,
       bodyMat,
-      state: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vy: 0, onGround: true, alive: true, shielded: false, weapon: "machinegun" },
+      state: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vy: 0, onGround: true, alive: true, shielded: false, weapon: "machinegun", vest: false },
       flash: 0,
       phase: 0,
       swing: 0,
@@ -582,6 +581,7 @@ export class PlayerModels {
       leftArm: def.bones.leftArm.map(bone),
       mats,
       look,
+      vest: this.vestFor(b, model, look, rimStrength, mats),
       dead: false,
     };
     rig.jump.paused = true;
@@ -596,8 +596,74 @@ export class PlayerModels {
     b.character = character;
   }
 
+  /**
+   * A plate carrier fitted to this model in its rest pose (shoulders for width,
+   * spine to neck for height) and hung on the upper spine so it bends with the body.
+   */
+  private vestFor(b: Body, model: THREE.Object3D, look: CharacterLook, rimStrength: number, mats: THREE.Material[]) {
+    b.root.updateMatrixWorld(true);
+    const at = (name: string) => {
+      const bone = model.getObjectByName(name);
+      return bone ? b.root.worldToLocal(bone.getWorldPosition(new THREE.Vector3())) : null;
+    };
+    const low = at("Spine") ?? at("Spine1")!;
+    const neck = at("Neck") ?? at("Head")!;
+    const left = at("LeftArm");
+    const right = at("RightArm");
+    const bottom = low.z - (neck.z - low.z) * 0.05;
+    const height = (neck.z - bottom) * 0.86;
+    // The torso's real girth: the skin's vertices (as the bones hold them) at chest height, arms left out.
+    const half = left && right ? left.distanceTo(right) / 2 : 7;
+    const midY = (low.y + neck.y) / 2;
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    const toRoot = new THREE.Matrix4();
+    model.traverse((o) => {
+      const mesh = o as THREE.SkinnedMesh;
+      if (!mesh.isSkinnedMesh) return;
+      toRoot.copy(b.root.matrixWorld).invert().multiply(mesh.matrixWorld);
+      const pos = mesh.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        mesh.applyBoneTransform(i, v.fromBufferAttribute(pos, i)).applyMatrix4(toRoot);
+        if (v.z > bottom + height * 0.15 && v.z < bottom + height * 0.85 && Math.abs(v.y - midY) < half * 0.8) box.expandByPoint(v);
+      }
+    });
+    const width = box.isEmpty() ? half * 1.3 : (box.max.y - box.min.y) * 1.08 + 1;
+    const depth = box.isEmpty() ? width * 0.65 : (box.max.x - box.min.x) * 1.1 + 1;
+    const middleX = box.isEmpty() ? (low.x + neck.x) / 2 : (box.min.x + box.max.x) / 2;
+    const mat = this.detailed
+      ? new THREE.MeshStandardMaterial({ color: VEST_COLOR, roughness: 0.75, metalness: 0.1 })
+      : new THREE.MeshLambertMaterial({ color: VEST_COLOR });
+    mat.side = THREE.DoubleSide;
+    wearLook(mat, look, rimStrength);
+    mats.push(mat);
+    const vest = new THREE.Group();
+    // An open shell round the chest (oval, a little deeper at the front), with a plate on the front and back.
+    const shell = new THREE.Mesh(this.geo("vest", () => new THREE.CylinderGeometry(1, 1.06, 1, 18, 1, true)), mat);
+    shell.rotation.x = Math.PI / 2;
+    shell.scale.set(depth / 2, height, width / 2);
+    shell.position.set(middleX, midY, bottom + height / 2);
+    vest.add(shell);
+    const plate = this.geo("vest-plate", () => new THREE.BoxGeometry(1, 1, 1));
+    for (const side of [1, -1]) {
+      const p = new THREE.Mesh(plate, mat);
+      p.scale.set(1.2, width * 0.62, height * 0.7);
+      p.position.set(shell.position.x + side * (depth / 2 + 0.3), shell.position.y, bottom + height * 0.55);
+      vest.add(p);
+    }
+    vest.traverse((o) => {
+      if (this.castShadows) o.castShadow = true;
+    });
+    b.root.add(vest);
+    const chest = model.getObjectByName("Spine2") ?? model.getObjectByName("Spine1")!;
+    chest.attach(vest);
+    vest.visible = false;
+    return vest;
+  }
+
   private animateRig(b: Body, r: RiggedBody, dt: number) {
     const s = b.state;
+    r.vest.visible = s.vest;
     const def = r.def;
     const set = (a: THREE.AnimationAction, w: number) => a.setEffectiveWeight(w);
     if (!s.alive) {

@@ -24,9 +24,8 @@
     amount(integer) : "Amount" : 25
 ]
 
-@PointClass size(-16 -16 -16, 16 16 16) color(80 160 255) = pickup_armor : "Armor pickup"
+@PointClass size(-16 -16 -16, 16 16 16) color(80 160 255) = pickup_armor : "Armor vest: a fresh vest, worn until hits wear it out"
 [
-    amount(integer) : "Amount" : 50
 ]
 
 @PointClass size(-16 -16 -16, 16 16 16) color(255 200 0) = pickup_ammo : "Ammo box: tops up every gun you hold"
@@ -56,11 +55,6 @@
 @PointClass size(-16 -16 -16, 16 16 16) color(96 208 208) = pickup_ricochet : "Ricochet (bouncing discs)"
 [
     amount(integer) : "Ammo it comes with" : 15
-]
-
-@PointClass size(-16 -16 -16, 16 16 16) color(176 96 255) = pickup_swapper : "Swapper (trade places with whoever it hits)"
-[
-    amount(integer) : "Ammo it comes with" : 5
 ]
 
 @PointClass size(-16 -16 -16, 16 16 16) color(111 191 74) = pickup_grenadelauncher : "Grenade launcher"

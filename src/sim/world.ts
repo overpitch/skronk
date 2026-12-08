@@ -436,20 +436,6 @@ export class World {
     }
   }
 
-  /** The Swapper: whoever fired it and whoever it hit trade places, each keeping its own speed. */
-  private swapPlaces(ownerId: PlayerId, other: Hittable) {
-    const owner = this.players.get(ownerId);
-    if (!owner || !owner.alive || !other.alive || owner === other) return;
-    const a = clone(owner.origin);
-    const b = clone(other.origin);
-    copy(owner.origin, b);
-    copy(owner.prevOrigin, b);
-    copy(other.origin, a);
-    copy(other.prevOrigin, a);
-    owner.onGround = other.onGround = false;
-    this.events.push({ type: "swap", a: owner.id, b: other.id, aPos: a, bPos: b });
-  }
-
   /** A spitter's spit leaving its mouth, along where it's aiming. */
   private spit(m: MonsterState) {
     const dir = viewDirection(m.yaw, m.pitch, vec3());
@@ -1015,11 +1001,6 @@ export class World {
           this.events.push({ type: "bounce", projectile: pr.id, pos: clone(pr.origin) });
           break;
         }
-        if (s.kind === "player" && spec.swaps) {
-          gone = true;
-          this.swapPlaces(pr.owner, s.victim);
-          break;
-        }
         gone = true;
         const dir = normalize(pr.velocity);
         if (s.kind === "player") {
@@ -1106,7 +1087,7 @@ export class World {
     const flat = normalize(vec3(dir.x, dir.y, 0));
     const push = vec3(flat.x * spec.knockback * pellets, flat.y * spec.knockback * pellets, spec.lift);
     // Spit isn't a weapon: hits and kills from it name no weapon (like a swipe).
-    this.damage(victim, attacker, amount, pos, push, spec === SPIT ? null : spec.id, projectile, scale(normalize(dir), -1));
+    this.damage(victim, attacker, amount, pos, push, spec === SPIT ? null : spec.id, projectile, scale(normalize(dir), -1), pellets);
   }
 
   private outsideLevel(v: Vec3): boolean {
@@ -1115,9 +1096,12 @@ export class World {
     return v.x < mins.x - m || v.y < mins.y - m || v.z < mins.z - m || v.x > maxs.x + m || v.y > maxs.y + m || v.z > maxs.z + m;
   }
 
-  /** Damage (armor soaks up its share) and a push (`push` is added to their velocity). */
-  /** `from`: unit direction back the way the hit came (towards the shooter, the blast, or the portal it came out of). */
-  private damage(victim: Hittable, attacker: PlayerId, amount: number, pos: Vec3, push: Vec3, weapon: WeaponId | null, projectile: number, from: Vec3) {
+  /**
+   * Damage (a vest takes its cut, `vestStops`) and a push (`push` is added to their velocity).
+   * `from`: unit direction back the way the hit came (towards the shooter, the blast, or the portal it came out of).
+   * `hits`: how many pellets this is (a shotgun blast's count as one hit, but the vest stops each).
+   */
+  private damage(victim: Hittable, attacker: PlayerId, amount: number, pos: Vec3, push: Vec3, weapon: WeaponId | null, projectile: number, from: Vec3, hits = 1) {
     if (!victim.alive) return;
     // Horde: players are on one side, so their shots don't hurt each other (your own blast still does).
     if (this.horde && !isMonster(victim) && !isMonsterId(attacker) && attacker !== victim.id) return;
@@ -1128,9 +1112,9 @@ export class World {
       if (victim.health <= 0) this.killMonster(victim, attacker, weapon);
       return;
     }
-    const saved = Math.min(victim.armor, Math.ceil(amount * VITALS.armorAbsorb));
-    victim.armor -= saved;
+    const saved = vestStops(victim.armor, amount, hits);
     victim.health -= amount - saved;
+    if (victim.armor > 0) victim.armor = Math.max(0, victim.armor - saved - Math.round((amount - saved) * VITALS.vestWear));
     add(victim.velocity, push, victim.velocity);
     this.events.push({ type: "hit", projectile, attacker, victim: victim.id, weapon, damage: amount, saved, pos: clone(pos), from });
     if (victim.health <= 0 && this.undying.has(victim.id)) victim.health = 1;
@@ -1247,3 +1231,9 @@ function touchesPickup(origin: Vec3, pickup: Vec3): boolean {
 }
 
 export { PLAYER_MINS, PLAYER_MAXS };
+
+/** What a vest of durability `armor` stops of a hit of `amount` made of `hits` pellets (whole points). */
+export function vestStops(armor: number, amount: number, hits = 1): number {
+  if (armor <= 0) return 0;
+  return Math.floor(Math.min(VITALS.vestBlock * hits, amount * VITALS.vestMaxShare));
+}

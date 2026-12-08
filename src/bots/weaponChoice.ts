@@ -22,7 +22,6 @@ const SUITS: Record<WeaponId, (d: number) => number> = {
   // Bounces back at whoever threw it: middling, and not up close.
   ricochet: (d) => (d < 150 ? 0.2 : d < 800 ? 0.6 : 0.3),
   // A trick, not a fighting weapon: bots never pick it.
-  swapper: () => -1,
 };
 
 /** Fighting distance per weapon: closes in beyond `far`, backs off inside `near`. */
@@ -37,7 +36,6 @@ export const FIGHT_RANGE: Record<WeaponId, { near: number; far: number }> = {
   laser: { near: 250, far: 1000 },
   railgun: { near: 350, far: 1400 },
   ricochet: { near: 200, far: 650 },
-  swapper: { near: 200, far: 650 },
 };
 
 /** A change of weapon has to be at least this much better, so it doesn't flick back and forth at a boundary. */
@@ -82,7 +80,6 @@ export const WEAPON_WANT: Record<string, number> = {
   chaingun: 1.3,
   laser: 1.2,
   ricochet: 0.9,
-  swapper: 0.1,
   grenadelauncher: 1.3,
   rocketlauncher: 1.6,
   railgun: 1.5,

@@ -77,15 +77,16 @@ describe("weapon", () => {
     expect(world.projectiles).toHaveLength(0);
   });
 
-  it("damages the player it hits, with armor soaking two thirds", () => {
+  it("damages the player it hits, a vest taking its fixed cut and wearing", () => {
     const { world, b } = duel();
     b.armor = 50;
     const events = [...run(world, 1, { 1: aim(0) }), ...run(world, 20)];
     const hits = events.filter((e) => e.type === "hit");
     expect(hits).toHaveLength(1);
-    const saved = Math.ceil(WEAPON.damage * VITALS.armorAbsorb);
-    expect(b.armor).toBe(50 - saved);
+    const saved = Math.min(VITALS.vestBlock, Math.floor(WEAPON.damage * VITALS.vestMaxShare));
+    expect(hits[0].type === "hit" && hits[0].saved).toBe(saved);
     expect(b.health).toBe(VITALS.startHealth - (WEAPON.damage - saved));
+    expect(b.armor).toBe(50 - saved - Math.round((WEAPON.damage - saved) * VITALS.vestWear));
     expect(b.origin.x).toBeGreaterThan(0.5); // nudged along the shot (friction stops it quickly)
   });
 

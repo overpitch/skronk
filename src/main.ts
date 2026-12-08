@@ -171,7 +171,16 @@ async function start() {
         },
         { kind: "slider", key: "knockback", label: "Shove per pellet", min: 0, max: 40, step: 1, get: () => shotgun.knockback, set: (v) => (shotgun.knockback = v) },
       ],
-      "100 health; armor soaks up 2/3 of a hit while it lasts. Damage drops evenly between the two distances.",
+      "100 health. A vest stops a fixed amount of each pellet. Damage drops evenly between the two distances.",
+    );
+    tuning.group(
+      "Vest",
+      [
+        { kind: "slider", key: "block", label: "Stops per hit", min: 0, max: 15, step: 1, get: () => VITALS.vestBlock, set: (v) => (VITALS.vestBlock = v) },
+        { kind: "slider", key: "maxShare", label: "At most", min: 0, max: 1, step: 0.05, get: () => VITALS.vestMaxShare, set: (v) => (VITALS.vestMaxShare = v), show: (v) => `${Math.round(v * 100)}% of a hit` },
+        { kind: "slider", key: "wear", label: "Wear", min: 0, max: 1, step: 0.05, get: () => VITALS.vestWear, set: (v) => (VITALS.vestWear = v), show: (v) => `${Math.round(v * 100)}% of what gets through` },
+      ],
+      "A vest starts at 100% and is gone at 0. Each hit wears it by what it stopped plus a share of what got through, so big hits wreck it.",
     );
     tuning.setVisible(true); // the menu is open at the start
   }
