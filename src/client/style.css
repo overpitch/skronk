@@ -399,6 +399,9 @@ body {
   gap: 6px;
 }
 #weapon-bar .slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   font-size: 12px;
   letter-spacing: 0.04em;
   padding: 3px 7px;
@@ -407,6 +410,10 @@ body {
   background: rgba(0, 0, 0, 0.6);
   opacity: 0.85;
   white-space: nowrap;
+}
+#weapon-bar .slot .name {
+  font-size: 11px;
+  margin-bottom: 1px;
 }
 #weapon-bar .slot .key {
   opacity: 0.6;

@@ -6,7 +6,7 @@ import type { PlayerId, SimEvent } from "../sim/events";
 import { TICK_RATE, type PlayerState, type World } from "../sim/world";
 import { portalColorCss } from "../render/portalColors";
 import { AUTO_REMATCH_TICKS, describeRules, REMATCH_READY_TICKS, ticksLeft } from "../sim/match";
-import { canFire, holds, WEAPONS, weaponIndex } from "../sim/weapons";
+import { canFire, holds, WEAPONS, weaponIndex, type WeaponId } from "../sim/weapons";
 import { isMonsterId } from "../sim/monsters";
 
 /** Your best Horde wave on a map, kept in this browser. */
@@ -45,6 +45,13 @@ const ANNOUNCE_SECONDS = 2.2;
 export type Announcement = "lead" | "tied" | "lostLead" | "fragsLeft" | "rivalFragsLeft" | "minute" | "tenSeconds" | "wave" | "waveCleared";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** Names short enough for ten boxes across the weapon bar. */
+const SHORT_NAMES: Partial<Record<WeaponId, string>> = {
+  machinegun: "MG",
+  grenadelauncher: "Grenades",
+  rocketlauncher: "Rockets",
+};
 
 export class Hud {
   private root = el("hud");
@@ -329,7 +336,7 @@ export class Hud {
     while (this.feedLines.length && this.feedLines[0].time <= 0) this.feedLines.shift()!.el.remove();
   }
 
-  /** One box per slot: key, name and ammo; the weapon in hand lit, ones you don't hold faint. */
+  /** One box per slot: short name over key and ammo; the weapon in hand lit. */
   private updateWeaponBar(me: PlayerState) {
     // Only the weapons you're carrying (eleven slots don't fit across the screen).
     const parts = WEAPONS.map((w, i) => {
@@ -337,10 +344,10 @@ export class Hud {
       if (!held) return "";
       const cls = ["slot", i === me.weapon ? "current" : "", held ? "" : "missing", held && !canFire(me, i) ? "empty" : ""].filter(Boolean).join(" ");
       const ammo = w.ammoPerShot > 0 && held ? ` ${me.ammo[i]}` : "";
-      const key = i < 9 ? String(i + 1) : i === 9 ? "0" : "−";
-      // Compact: the key and ammo; only the weapon in hand shows its name.
-      const name = i === me.weapon ? w.name : "";
-      return `<span class="${cls}"><span class="key">${key}</span>${name}${ammo}</span>`;
+      const key = i < 9 ? String(i + 1) : "0";
+      // Every slot names its gun, so you never have to remember which number is which.
+      const name = SHORT_NAMES[w.id] ?? w.name;
+      return `<span class="${cls}"><span class="name">${name}</span><span><span class="key">${key}</span>${ammo}</span></span>`;
     });
     const markup = parts.join("");
     if (markup === this.barText) return;
