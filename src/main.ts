@@ -14,6 +14,8 @@ import { NetClient, serverAddress } from "./client/netClient";
 import { Predictor } from "./client/prediction";
 import { cleanName, DIFFICULTIES, difficultyOf, loadSettings, MAX_BOTS, MOUSE_SENSITIVITY_RANGE, saveSettings, STICK_SENSITIVITY_RANGE } from "./client/settings";
 import { aimAssist, type AssistTarget } from "./client/aimAssist";
+import { Zoom } from "./client/zoom";
+import { MOVE } from "./sim/movement";
 import { GAME_PORT } from "./net/protocol";
 import { TrenchBroomLoader } from "./level/trenchbroom/trenchbroomLoader";
 import { lerp, set, vec3 } from "./math/vec3";
@@ -535,6 +537,7 @@ async function start() {
     return w + 1;
   };
 
+  const zoom = new Zoom();
   const frame = (now: number) => {
     const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
@@ -610,7 +613,16 @@ async function start() {
       eye.z += predictor.offset.z;
     }
     const time = now / 1000;
-    renderer.render({ world, localId, alpha, eye, yaw: input.yaw, pitch: input.pitch, timeSeconds: time, dt, predictedFire: !!net }, frameEvents);
+    // Zoom (middle mouse or Z held, right stick click): drops on a hit, a weapon switch, a sprint or death.
+    const hitMe = frameEvents.some((e) => e.type === "hit" && e.victim === localId);
+    const sprinting = Math.hypot(me.velocity.x, me.velocity.y) > MOVE.maxSpeed * 1.05;
+    if (zoom.update(dt, { wanted: active && input.zoomWanted, weapon: WEAPONS[me.weapon].id, alive: me.alive, sprinting, hit: hitMe })) input.dropZoom();
+    input.lookScale = zoom.lookScale;
+    hud.setScope(zoom.scope);
+    renderer.render(
+      { world, localId, alpha, eye, yaw: input.yaw, pitch: input.pitch, timeSeconds: time, dt, predictedFire: !!net, zoom: zoom.level, scope: zoom.scope },
+      frameEvents,
+    );
     if (showcaseLabel) showcaseLabel.textContent = `${myCharacter ? characterLabel(myCharacter) : "Built body"}: ${renderer.showcasePose} (C: next character)`;
     if (firedNow) renderer.localShot(firedWeapon);
     // Rumble: your shots (harder for the heavy weapons), hits on you (by damage), being fragged.
@@ -652,7 +664,7 @@ async function start() {
   };
   requestAnimationFrame(frame);
 
-  if (import.meta.env.DEV) Object.assign(window, { skronk: { world, input, renderer, level, bots, nav, net, predictor } });
+  if (import.meta.env.DEV) Object.assign(window, { skronk: { world, input, renderer, level, bots, nav, net, predictor, zoom } });
 }
 
 /** Runs the map checker and shows the results under the menu (dev server only). */

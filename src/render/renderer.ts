@@ -96,6 +96,10 @@ export interface RenderFrame {
    * (localShot), so the server's report of the shot only adds its tracer.
    */
   predictedFire?: boolean;
+  /** Zoomed in this many times (1 or missing: not). */
+  zoom?: number;
+  /** How far into a scope (0..1): the gun is put away as it closes in. */
+  scope?: number;
 }
 
 /** Showcase poses (`?showcase`), each held this long. */
@@ -130,6 +134,8 @@ export class GameRenderer {
   private punchYaw = 0;
   /** Current speed FOV kick in degrees, eased. */
   private fovKick = 0;
+  /** Current zoom (1: none). */
+  private zoom = 1;
   private debugLines: THREE.LineSegments | null = null;
   /** Full quality: scene and gun drawn into a bright-range buffer, glow added, then tone mapped to the screen. */
   private composer: EffectComposer | null = null;
@@ -306,8 +312,9 @@ export class GameRenderer {
 
   private applyFov() {
     // Keep horizontal FOV fixed so widescreen TVs don't zoom in.
+    // Zoom narrows the view: the same picture, magnified.
     const hfov = ((HORIZONTAL_FOV_DEG + this.fovKick) * Math.PI) / 180;
-    this.camera.fov = (2 * Math.atan(Math.tan(hfov / 2) / this.camera.aspect) * 180) / Math.PI;
+    this.camera.fov = (2 * Math.atan(Math.tan(hfov / 2) / (this.camera.aspect * this.zoom)) * 180) / Math.PI;
     this.camera.updateProjectionMatrix();
   }
 
@@ -407,10 +414,14 @@ export class GameRenderer {
     // Widen the view as you go faster than a normal run: full kick at sprint speed.
     const kick = Math.max(0, Math.min(1, (speed - 1.02) / (MOVE.sprintFactor - 1.02))) * SPEED_FOV_KICK_DEG;
     const eased = this.fovKick + (kick - this.fovKick) * (1 - Math.exp(-6 * dt));
-    if (Math.abs(eased - this.fovKick) > 0.01) {
+    const zoom = frame.zoom ?? 1;
+    if (Math.abs(eased - this.fovKick) > 0.01 || zoom !== this.zoom) {
       this.fovKick = eased;
+      this.zoom = zoom;
       this.applyFov();
     }
+    // Looking through a scope: the gun is put away.
+    this.viewModel.scene.visible = (frame.scope ?? 0) < 0.5;
     this.viewModel.update(dt, speed, !!me?.onGround, !!me?.alive, WEAPONS[me?.weapon ?? 1]?.id ?? "machinegun", me?.spin ?? 0);
 
     if (this.quality.shadows) this.renderer.shadowMap.needsUpdate = true;

@@ -92,6 +92,8 @@ export class LocalInput {
   aimAssist: ((active: number, dt: number) => AssistResult) | null = null;
   /** Rumble on the controller (when it can). */
   rumbleOn = true;
+  /** Look speed multiplier (zoomed in: slower, so aim feels the same on screen). */
+  lookScale = 1;
   private padIndex = -1;
   /** Seconds the look stick has been held at the edge (for the turn boost). */
   private edgeTime = 0;
@@ -111,6 +113,10 @@ export class LocalInput {
   private pad = { forward: 0, right: 0, jump: false, sprint: false, fire: false, portal: false };
   /** Left stick click toggles sprint on; it ends when you stop pushing forward. */
   private padSprint = false;
+  /** Right stick click toggles zoom; it ends when zoom drops (hit, switch, sprint) or on another click. */
+  private padZoom = false;
+  /** Zoom dropped while the button was still held: wait for it to be let go. */
+  private zoomBlocked = false;
   private padScores = false;
   private padPrev: boolean[] = [];
   /** For the debug HUD: what the browser reports, or null if no pad is visible yet. */
@@ -150,13 +156,14 @@ export class LocalInput {
     });
     document.addEventListener("mousemove", (e) => {
       if (document.pointerLockElement !== canvas) return;
-      const k = MOUSE_SENSITIVITY * this.mouseSensitivity;
+      const k = MOUSE_SENSITIVITY * this.mouseSensitivity * this.lookScale;
       this.addLook(-e.movementX * k, -e.movementY * k);
     });
     document.addEventListener("mousedown", (e) => {
       if (document.pointerLockElement !== canvas) return;
       this.mouseButtons = e.buttons;
       if (e.button === 2) this.portalPresses++;
+      if (e.button === 1) e.preventDefault(); // middle button zooms, no autoscroll
     });
     document.addEventListener("mouseup", (e) => (this.mouseButtons = e.buttons));
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -184,6 +191,19 @@ export class LocalInput {
     return this.keys.has("Tab") || this.padScores;
   }
 
+  /** Zoom asked for: middle mouse button or Z held, or toggled on with the right stick click. */
+  get zoomWanted(): boolean {
+    const held = (this.mouseButtons & 4) !== 0 || this.keys.has("KeyZ");
+    if (!held) this.zoomBlocked = false;
+    return (held && !this.zoomBlocked) || this.padZoom;
+  }
+
+  /** Zoom dropped (hit, weapon switch, sprint, death): it takes a fresh press to zoom again. */
+  dropZoom() {
+    this.padZoom = false;
+    this.zoomBlocked = true;
+  }
+
   get pointerLocked() {
     return document.pointerLockElement === this.canvas;
   }
@@ -199,6 +219,7 @@ export class LocalInput {
     if (!pad) {
       this.pad = { forward: 0, right: 0, jump: false, sprint: false, fire: false, portal: false };
       this.padSprint = false;
+      this.padZoom = false;
       this.padPrev = [];
       this.padStatus = null;
       return;
@@ -235,6 +256,7 @@ export class LocalInput {
       this.weaponRequest = { cycle: 1 };
     }
     if (!menuOpen && justPressed(PAD_L3)) this.padSprint = !this.padSprint;
+    if (!menuOpen && justPressed(PAD_R3)) this.padZoom = !this.padZoom;
     this.padPrev = pad.buttons.map((b) => b.pressed);
     if (menuOpen) dt = 0;
 
@@ -246,9 +268,9 @@ export class LocalInput {
     const boost = 1 + (TURN_BOOST - 1) * Math.max(0, Math.min(1, (this.edgeTime - BOOST_DELAY) / BOOST_RAMP));
     // Aim assist (controller only): slower on a target, and a gentle pull while you're moving or aiming.
     const assist = dt > 0 && this.aimAssist ? this.aimAssist(Math.max(push, Math.hypot(mx, my)), dt) : null;
-    const k = this.stickSensitivity * (assist?.scale ?? 1);
+    const k = this.stickSensitivity * (assist?.scale ?? 1) * this.lookScale;
     this.addLook(-stickResponse(lx) * PAD_YAW_RATE * boost * k * dt, -stickResponse(ly) * PAD_PITCH_RATE * k * dt);
-    if (assist) this.addAssist(assist.yaw, assist.pitch);
+    if (assist) this.addAssist(assist.yaw * this.lookScale, assist.pitch * this.lookScale);
     this.padScores = pressed(PAD_VIEW);
     if (-my < 0.2) this.padSprint = false;
     this.pad = {

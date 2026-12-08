@@ -494,3 +494,16 @@ body {
   margin-top: 12px;
   opacity: 0.9;
 }
+
+/* Scope (railgun, laser zoomed in): a clear circle in a dark ring, fine lines across it. */
+#scope {
+  display: none;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    linear-gradient(to right, transparent calc(50% - 0.5px), rgba(0, 0, 0, 0.75) calc(50% - 0.5px), rgba(0, 0, 0, 0.75) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(0, 0, 0, 0.75) calc(50% - 0.5px), rgba(0, 0, 0, 0.75) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    radial-gradient(circle at center, transparent 0, transparent 41vmin, rgba(0, 0, 0, 0.6) 42vmin, #000 44vmin);
+}

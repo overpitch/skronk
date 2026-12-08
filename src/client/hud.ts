@@ -60,6 +60,8 @@ export class Hud {
   private centre = el("centre-msg");
   private note = el("pickup-msg");
   private crosshair = el("crosshair");
+  private scope = el("scope");
+  private scopeLevel = -1;
   private scoreboard = el("scoreboard");
   private scoreRows = this.scoreboard.querySelector("tbody")!;
   private clock = el("match-clock");
@@ -102,6 +104,15 @@ export class Hud {
   }
 
   /** Per frame. Returns the announcements made this frame, for the sounds that go with them. */
+  /** The scope's dark ring and fine lines, faded in by how far into the scope you are (0..1). */
+  setScope(amount: number) {
+    const level = Math.round(amount * 20) / 20;
+    if (level === this.scopeLevel) return;
+    this.scopeLevel = level;
+    this.scope.style.opacity = String(level);
+    this.scope.style.display = level > 0 ? "block" : "none";
+  }
+
   update(world: World, me: PlayerState, events: readonly SimEvent[], dt: number, showScores = false): Announcement[] {
     const over = world.match.phase === "over";
     const said = this.announce(world, me, events);
