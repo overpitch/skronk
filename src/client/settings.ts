@@ -45,6 +45,8 @@ export interface Settings {
   rumble: boolean;
   /** Who you look like to others (src/characters.ts). */
   character: string;
+  /** Test mode in your own game: the tuning panel beside the menu, P pauses the bots, god mode. */
+  testMode: boolean;
 }
 
 export const STICK_SENSITIVITY_RANGE = { min: 0.5, max: 2, step: 0.1 };
@@ -68,6 +70,7 @@ export function defaultSettings(): Settings {
     aimAssist: true,
     rumble: true,
     character: DEFAULT_CHARACTER,
+    testMode: false,
   };
 }
 
@@ -94,6 +97,7 @@ export function loadSettings(): Settings {
     if (typeof saved.aimAssist === "boolean") settings.aimAssist = saved.aimAssist;
     if (typeof saved.rumble === "boolean") settings.rumble = saved.rumble;
     if (isPlayerCharacter(saved.character)) settings.character = saved.character;
+    if (typeof saved.testMode === "boolean") settings.testMode = saved.testMode;
   } catch {
     // Unreadable storage: keep defaults.
   }

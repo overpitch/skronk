@@ -129,7 +129,7 @@ async function start() {
   let nav: NavGraph | null = null;
   // ?test: test mode (your own game only): a tuning panel beside the pause menu, P pauses the bots, god mode.
   // Its saved values apply before the bots map the level, so their jumps match.
-  const testMode = !net && params.has("test");
+  const testMode = !net && (settings.testMode || params.has("test"));
   const tuning = testMode ? new TuningPanel() : null;
   let botsFrozen = false;
   if (tuning) {
@@ -509,6 +509,21 @@ async function start() {
     applySettings();
   };
   onClick(characterButton, cycleCharacter);
+  // Test mode (menu button, saved): starts a fresh game with it on or off, since its values apply before the bots map the level.
+  const testButton = document.getElementById("test-mode") as HTMLButtonElement;
+  testButton.textContent = `Test mode: ${testMode ? "On" : "Off"}`;
+  testButton.setAttribute("aria-pressed", String(testMode));
+  testButton.hidden = !!net; // network games have no test mode
+  const toggleTestMode = () => {
+    settings.testMode = !testMode;
+    saveSettings(settings);
+    const next = new URL(location.href);
+    next.searchParams.delete("test");
+    location.assign(next);
+  };
+  onClick(testButton, toggleTestMode);
+  // The panel can cover the menu's button on a narrow window, so it has its own.
+  tuning?.headButton("Turn off", toggleTestMode);
   input.onCycleCharacter = cycleCharacter;
   input.onCycleGraphics = cycleGraphics;
   input.onToggleNetwork = toggleNetwork;

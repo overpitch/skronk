@@ -61,6 +61,11 @@ export class TuningPanel {
     document.body.append(this.root);
   }
 
+  /** Adds a button beside Copy values and Reset all. */
+  headButton(text: string, onClick: () => void) {
+    this.root.querySelector(".tuning-head")!.append(button(text, onClick));
+  }
+
   /** Adds a group of controls; saved values from an earlier visit are applied straight away. */
   group(title: string, items: (Slider | Toggle)[], note?: string) {
     const g: Group = { title, note, items };
