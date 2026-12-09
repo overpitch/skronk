@@ -19,9 +19,14 @@ const KICK_RECOVERY = 16; // per second, exponential
 /** How far below the view a weapon goes while being swapped. */
 const SWAP_DROP = 9;
 const SWAP_SECONDS = SWITCH_TICKS * TICK_DT;
-/** Where the hand holds a gun model, in the holder's space, and how big the model is drawn. */
+/**
+ * Where the hand holds a gun model, in the holder's space, and how big the model is drawn. Guns are
+ * then raised or lowered so every barrel runs at the same height (`VIEW_BORE_Y`), however far above
+ * the grip it sits.
+ */
 const VIEW_GRIP = new THREE.Vector3(-0.4, -1.4, 3.5);
 const VIEW_GUN_SCALE = 0.46;
+const VIEW_BORE_Y = VIEW_GRIP.y + 4.3 * VIEW_GUN_SCALE;
 /** Gun model frame (Z up, +X forward) to the view's (Y up, -Z forward). */
 const TO_VIEW = new THREE.Quaternion().setFromRotationMatrix(
   new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0)),
@@ -243,11 +248,12 @@ export class ViewModel {
       const place = new THREE.Group();
       place.quaternion.copy(TO_VIEW);
       place.position.copy(VIEW_GRIP);
+      place.position.y = VIEW_BORE_Y - gun.muzzle.z * VIEW_GUN_SCALE;
       place.scale.setScalar(VIEW_GUN_SCALE);
       place.add(cloneGun(gun));
       m.group.clear();
       m.group.add(place);
-      m.flashAt = gun.muzzle.clone().applyQuaternion(TO_VIEW).multiplyScalar(VIEW_GUN_SCALE).add(VIEW_GRIP);
+      m.flashAt = gun.muzzle.clone().applyQuaternion(TO_VIEW).multiplyScalar(VIEW_GUN_SCALE).add(place.position);
     }
   }
 

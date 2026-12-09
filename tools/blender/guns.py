@@ -45,6 +45,8 @@ CRIMSON = mat("crimson", (0.16, 0.018, 0.012), 0.5, 0.45)
 CERAMIC = mat("ceramic", (0.62, 0.64, 0.68), 0.0, 0.3)
 NAVY = mat("navy", (0.03, 0.045, 0.07), 0.8, 0.35)
 TEAL = mat("teal", (0.02, 0.09, 0.09), 0.8, 0.32)
+WALNUT = mat("walnut", (0.08, 0.03, 0.011), 0.0, 0.38)
+BLUED = mat("blued", (0.025, 0.03, 0.045), 0.9, 0.25)
 HAZARD = mat("hazard", (0.55, 0.38, 0.02), 0.1, 0.5)
 G_CYAN = mat("glow_cyan", (0, 0, 0), emit=(0.3, 0.85, 1.0))
 G_ORANGE = mat("glow_orange", (0, 0, 0), emit=(1.0, 0.45, 0.15))
@@ -310,33 +312,34 @@ def machinegun():
 
 
 def shotgun():
+    """A side-by-side double: blued barrels with a rib, box-lock action, top lever, double triggers,
+    dark walnut semi-pistol-grip stock dropping to the heel, slim forend, a glowing front bead."""
     g = Gun("shotgun")
-    g.box(-4, 8, 2.3, 0.5, 4.2, GUNMETAL)
-    g.box(-3, 6, 2.36, 1.0, 3.6, BRONZE)  # side plates
-    g.box(1, 5, 2.42, 2.5, 3.5, BORE)  # loading port
-    g.cyl(8, 29, 0.6, STEEL, z=3.3)  # barrel
-    g.cyl(8, 25, 0.55, GUNMETAL, z=1.9)  # magazine tube
-    g.cyl(25, 25.8, 0.62, GUNMETAL, z=1.9, seg=8)
-    g.box(24.6, 25.4, 0.8, 1.9, 3.3, GUNMETAL)  # barrel clamp
-    g.box(9, 23, 1.1, 3.9, 4.3, GUNMETAL)  # heat shield
-    for i in range(6):
-        g.box(10 + i * 2.2, 11 + i * 2.2, 1.16, 4.0, 4.25, BORE)
-    g.box(12, 20, 2.4, 0.9, 2.9, POLY)  # pump
-    for i in range(7):
-        g.box(12.6 + i * 1.05, 13.1 + i * 1.05, 2.6, 0.8, 3.0, RUBBER)
-    g.muzzle(29, 3.3, 0.45)
-    g.box(27.6, 28.4, 0.35, 3.9, 4.5, G_ORANGE)  # front sight
-    for i in range(4):  # spare shells on the left side
-        g.cyl(-2.4 + i * 1.4, -1.0 + i * 1.4, 0.4, SHELL, y=1.6, z=2.2, rot=(0, math.pi / 2, 0), seg=12)
-        g.cyl(-2.4 + i * 1.4, -1.0 + i * 1.4, 0.42, BRASS, y=1.6, z=1.25, rot=(0, math.pi / 2, 0), seg=12).scale[0] = 0.35
-    g.box(-2.8, 3.2, 0.3, 0.9, 3.3, POLY, y=1.25)  # shell carrier
-    g.pistol_grip(0)
-    g.box(-14, -4, 1.9, 0.2, 3.9, POLY, rot=(0, -0.06, 0))  # stock
-    g.box(-12, -6, 1.95, 1.0, 2.6, BORE)  # cut-out
-    g.box(-14.8, -13.8, 2.0, -1.0, 4.2, RUBBER)
-    g.box(-1, 4, 0.06, 3.7, 3.9, G_ORANGE, y=1.2)
-    g.mark("support", 16, 0, 0.6)
-    g.finish()
+    # Barrels side by side, the rib on top and the fill underneath, two muzzles.
+    for s in (1, -1):
+        g.cyl(5.8, 26, 0.44, BLUED, y=s * 0.44, z=3.0, seg=20)
+        g.muzzle(26, 3.0, 0.34, y=s * 0.44, mark=False)
+        g.cyl(5.5, 6.3, 0.55, GUNMETAL, y=s * 0.42, z=3.0, seg=16)  # the fences at the breech
+    g.mark("muzzle", 26, 0, 3.0)
+    g.box(6.3, 25.9, 0.34, 3.3, 3.52, BLUED)
+    g.box(6.3, 25.9, 0.5, 2.55, 2.85, BLUED)
+    g.cyl(25.4, 25.6, 0.09, G_ORANGE, z=3.62, seg=10, rot=(0, math.pi / 2, 0))  # bead
+    # Action, top lever, double triggers in a rounded guard.
+    g.profile([(-1.2, 3.4, 0.4), (5.8, 3.5, 0.2), (5.8, 1.7, 0.3), (5.0, 1.25, 0.7), (1.0, 1.0, 0.9), (-0.7, 1.7, 1.0)], 1.7, GUNMETAL)
+    g.profile([(-1.8, 3.3, 0.3), (0.8, 3.45, 0.15), (0.8, 3.72, 0.15), (-1.5, 3.68, 0.3)], 0.5, GUNMETAL, y=-0.3)
+    g.profile([(0.5, 1.1, 0), (0.6, -0.3, 0.6), (3.4, -0.4, 0.6), (3.9, 1.1, 0), (3.6, 1.1, 0), (3.2, -0.15, 0.4),
+               (0.85, -0.07, 0.4), (0.78, 1.1, 0)], 0.45, GUNMETAL)
+    for x in (1.55, 2.35):
+        g.profile([(x, 1.1), (x + 0.3, 1.1), (x + 0.22, 0.45), (x + 0.4, 0.15), (x + 0.15, 0.1), (x - 0.05, 0.6)], 0.22, STEEL, radius=0.1)
+    # Stock: semi-pistol grip, comb dropping to the heel, a plain wooden butt.
+    g.profile([(-1.2, 3.35, 0.4), (-14.6, 1.4, 0.5), (-15.0, -3.4, 0.5), (-4.4, -0.1, 1.5), (-3.0, 0.15, 0.8),
+               (-1.6, 0.75, 0.7), (-0.4, 1.4, 0.4), (-0.9, 2.3, 0.6)], 1.5, WALNUT)
+    # Slim forend under the barrels, with its iron.
+    g.profile([(7.5, 2.75, 0.2), (17.0, 2.65, 0.2), (17.4, 2.35, 0.4), (16.5, 1.85, 0.7), (8.0, 1.9, 0.4), (7.3, 2.35, 0.3)], 1.45, WALNUT)
+    g.profile([(6.3, 2.75), (7.6, 2.75), (7.6, 1.95), (6.3, 2.1)], 1.2, GUNMETAL, radius=0.2)
+    g.mark("grip", -2.4, 0, 1.3)
+    g.mark("support", 12, 0, 1.9)
+    g.finish(0.08)
 
 
 def nailgun():
@@ -536,11 +539,17 @@ if preview:
     sc.world = world
     try: world.use_nodes = True
     except Exception: pass
-    world.node_tree.nodes["Background"].inputs[0].default_value = (0.18, 0.19, 0.21, 1)
-    for rot, energy in (((0.9, 0.2, 2.3), 4.0), ((1.2, 0, -0.9), 1.5)):
+    # Studio look: a pale backdrop that also lights and reflects in the metal, a strong key,
+    # a fill from the other side and a rim from behind, so dark guns show their shape.
+    bg = world.node_tree.nodes["Background"]
+    bg.inputs[0].default_value = (0.75, 0.77, 0.8, 1)
+    bg.inputs[1].default_value = 1.6
+    for rot, energy in (((0.7, 0.3, 0.6), 7.0), ((1.1, 0, 3.6), 3.5), ((1.9, 0, 1.6), 5.0), ((-0.4, 0, 0), 2.0)):
         l = new_obj("sun", bpy.data.lights.new("sun", "SUN"))
         l.data.energy = energy
         l.rotation_euler = rot
+    sc.view_settings.view_transform = "AgX"
+    sc.view_settings.exposure = 0.0
     cam = new_obj("cam", bpy.data.cameras.new("cam"))
     cam.data.type = "ORTHO"
     cam.data.ortho_scale = 58
@@ -553,7 +562,8 @@ if preview:
                 c.hide_render = o is not r
         views = [("side", "ORTHO", (5, -60, 16), (75, 0, 0))]
         if only:
-            views.append(("three-quarter", "PERSP", (36, -50, 15), (77, 0, 35)))
+            views.append(("three-quarter", "PERSP", (40, -62, 16), (78, 0, 33)))
+            views.append(("left", "PERSP", (40, 62, 16), (78, 0, 147)))
         for name, kind, loc, rot in views:
             cam.data.type = kind
             cam.data.lens = 50
