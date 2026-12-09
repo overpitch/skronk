@@ -19,6 +19,8 @@ export interface GunModel {
   readonly support: THREE.Vector3;
   /** The end of the barrel, from the grip. */
   readonly muzzle: THREE.Vector3;
+  /** Where spent cases fly out, from the grip (the chaingun). Also on `object.userData.eject`. */
+  readonly eject: THREE.Vector3 | null;
 }
 
 export type GunSet = ReadonlyMap<WeaponId, GunModel>;
@@ -61,23 +63,25 @@ async function load(assetsRoot: string, rich: boolean, glowBoost: number): Promi
     turned.rotation.x = Math.PI / 2;
     turned.add(root);
     turned.updateMatrixWorld(true);
-    const at = (name: string) => {
-      const o = root.getObjectByName(`${id}_${name}`);
-      return o ? o.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();
-    };
+    const mark = (name: string) => root.getObjectByName(`${id}_${name}`)?.getWorldPosition(new THREE.Vector3()) ?? null;
+    const at = (name: string) => mark(name) ?? new THREE.Vector3();
     const grip = at("grip");
     const support = at("support").sub(grip);
     const muzzle = at("muzzle").sub(grip);
+    const eject = mark("eject")?.sub(grip) ?? null;
     turned.position.copy(grip).negate();
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh) mesh.material = Array.isArray(mesh.material) ? mesh.material.map(material) : material(mesh.material);
       if (o.name.endsWith("_spinner")) o.userData.spinner = "x"; // turns about the barrel axis
+      const belt = /_belt(\d+)$/.exec(o.name);
+      if (belt) o.userData.belt = Number(belt[1]); // a hinged belt segment (gunMotion.ts)
     });
     const object = new THREE.Group();
     object.add(turned);
     object.name = id;
-    set.set(id, { object, support, muzzle });
+    if (eject) object.userData.eject = { x: eject.x, y: eject.y, z: eject.z };
+    set.set(id, { object, support, muzzle, eject });
   }
   return set;
 }

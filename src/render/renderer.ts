@@ -424,7 +424,7 @@ export class GameRenderer {
     }
     // Looking through a scope: the gun is put away.
     this.viewModel.scene.visible = (frame.scope ?? 0) < 0.5;
-    this.viewModel.update(dt, speed, !!me?.onGround, !!me?.alive, WEAPONS[me?.weapon ?? 1]?.id ?? "machinegun", me?.spin ?? 0);
+    this.viewModel.update(dt, speed, !!me?.onGround, !!me?.alive, WEAPONS[me?.weapon ?? 1]?.id ?? "machinegun", me?.spin ?? 0, this.camera);
 
     if (this.quality.shadows) this.renderer.shadowMap.needsUpdate = true;
     this.portals.renderViews(this.renderer, this.camera, world.portals, (p) => world.linkedPortal(p));

@@ -11,6 +11,7 @@ import { brighten, brightenGlowParts } from "./glow";
 import { SWITCH_TICKS, type WeaponId } from "../sim/weapons";
 import { TICK_DT } from "../sim/tick";
 import { cloneGun, spinGun, type GunSet } from "./gunModels";
+import { beltSwayFor, Ejecta } from "./gunMotion";
 
 const REST = new THREE.Vector3(4.4, -4.2, -13.5);
 /** Fixed horizontal FOV, like the world camera, so the gun sits the same on any screen shape. */
@@ -42,6 +43,8 @@ interface Model {
   kickPitch: number;
   /** Fists: the right one jabs forward. */
   fist?: THREE.Object3D;
+  /** The gun model (once loaded), in the gun's own frame. */
+  gun?: THREE.Object3D;
 }
 
 export class ViewModel {
@@ -58,6 +61,14 @@ export class ViewModel {
   /** 1 while the weapon is out of view (swapping), easing to 0 as it comes up. */
   private swap = 0;
   private jab = 0;
+  /** Spent cases and links, in view space. */
+  private ejecta: Ejecta;
+  private m4 = new THREE.Matrix4();
+  private v1 = new THREE.Vector3();
+  private v2 = new THREE.Vector3();
+  private v3 = new THREE.Vector3();
+  private v4 = new THREE.Vector3();
+  private q1 = new THREE.Quaternion();
 
   constructor(detailed = true, glowBoost = 1) {
     const metal = new THREE.MeshLambertMaterial({ color: 0x40454f });
@@ -227,6 +238,7 @@ export class ViewModel {
     key.position.set(-1, 2, 1);
     this.scene.add(key);
     this.show("machinegun", false);
+    this.ejecta = new Ejecta(this.scene, detailed, VIEW_GUN_SCALE * 0.8, 0.6);
   }
 
   /** Swaps the stand-ins for the gun models. */
@@ -239,7 +251,9 @@ export class ViewModel {
       place.position.copy(VIEW_GRIP);
       place.position.y = VIEW_BORE_Y - gun.muzzle.z * VIEW_GUN_SCALE;
       place.scale.setScalar(VIEW_GUN_SCALE);
-      place.add(cloneGun(gun));
+      const copy = cloneGun(gun);
+      place.add(copy);
+      m.gun = copy;
       m.group.clear();
       m.group.add(place);
       m.flashAt = gun.muzzle.clone().applyQuaternion(TO_VIEW).multiplyScalar(VIEW_GUN_SCALE).add(place.position);
@@ -263,6 +277,17 @@ export class ViewModel {
       return;
     }
     this.kick = 1;
+    const eject = m.gun?.userData.eject as { x: number; y: number; z: number } | undefined;
+    if (m.gun && eject) {
+      // Out of the port on the gun's right (-Y), up and a little back.
+      const w = m.gun.matrixWorld;
+      const at = this.v1.set(eject.x, eject.y, eject.z).applyMatrix4(w);
+      const out = this.v2.set(0, -1, 0).transformDirection(w);
+      const up = this.v3.set(0, 0, 1).transformDirection(w);
+      const forward = this.v4.set(1, 0, 0).transformDirection(w);
+      this.ejecta.emit(at, out, up, forward);
+      beltSwayFor(m.gun)?.shake(2);
+    }
     if (!m.flashAt) return;
     this.flashTime = 0.05;
     this.flash.position.copy(m.flashAt);
@@ -279,8 +304,11 @@ export class ViewModel {
     if (animate) this.swap = 1;
   }
 
-  /** speedFraction: horizontal speed / max run speed. `weapon` is the one in hand. */
-  update(dt: number, speedFraction: number, onGround: boolean, visible: boolean, weapon: WeaponId, spin = 0) {
+  /**
+   * speedFraction: horizontal speed / max run speed. `weapon` is the one in hand. `eye`: the world
+   * camera, so things hanging off the gun know which way is down and how the view moves.
+   */
+  update(dt: number, speedFraction: number, onGround: boolean, visible: boolean, weapon: WeaponId, spin = 0, eye?: THREE.Object3D) {
     if (weapon !== this.current) this.show(weapon, true);
     this.holder.visible = visible;
     const m = this.models.get(weapon)!;
@@ -301,6 +329,13 @@ export class ViewModel {
 
     this.holder.position.set(REST.x + bobX, REST.y + bobY - drop, REST.z + this.kick * m.kickBack);
     this.holder.rotation.set(this.kick * m.kickPitch - this.swap * 0.5, 0, 0);
+    if (eye) {
+      // The view scene is camera space: down is the world's down as the eye sees it.
+      const down = this.v1.set(0, 0, -1).applyQuaternion(eye.getWorldQuaternion(this.q1).invert());
+      this.ejecta.update(dt, down);
+      const sway = m.gun && beltSwayFor(m.gun);
+      if (sway && m.gun) sway.update(dt, this.m4.multiplyMatrices(eye.matrixWorld, m.gun.matrixWorld));
+    }
     // The jab: out and back, a little across.
     if (m.fist) m.fist.position.set(-this.jab * 2.5, this.jab * 0.8, -2 - Math.sin(Math.min(1, this.jab) * Math.PI) * 7);
   }

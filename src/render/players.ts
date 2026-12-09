@@ -14,6 +14,7 @@
  */
 import * as THREE from "three";
 import { cloneGun, type GunSet } from "./gunModels";
+import { beltSwayFor, Ejecta } from "./gunMotion";
 import { brighten } from "./glow";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { RIGS, loadRig, reach, rotateBoneWorld, type RigAsset, type RigDef } from "./rigs";
@@ -136,6 +137,8 @@ const SUPPORT_WRIST = new THREE.Vector3(-0.5, 1, -1.5);
 
 const Z = new THREE.Vector3(0, 0, 1);
 
+const DOWN = new THREE.Vector3(0, 0, -1);
+
 export class PlayerModels {
   private bodies = new Map<PlayerId, Body>();
   /** The gun models, once loaded (the built stand-ins until then). */
@@ -154,6 +157,10 @@ export class PlayerModels {
   private cyanMat = new THREE.MeshLambertMaterial({ color: 0x9fe8e8 });
   private limeMat = new THREE.MeshBasicMaterial({ color: 0x9cff5a });
 
+  /** Spent cases and links from chainguns, in the world. */
+  private ejecta: Ejecta;
+  private ev = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+
   constructor(
     private scene: THREE.Scene,
     /** Full detail: rounded shapes and extra armour pieces. */
@@ -166,6 +173,7 @@ export class PlayerModels {
     glowBoost = 1,
   ) {
     this.glowBoost = 1 + (glowBoost - 1) * 0.5;
+    this.ejecta = new Ejecta(scene, detailedWeapons);
     const k = 1 + (glowBoost - 1) * 0.7;
     for (const m of [this.visorMat, this.railMat, this.goldMat, this.redGlowMat, this.limeMat]) brighten(m, k);
   }
@@ -265,14 +273,38 @@ export class PlayerModels {
     if (b) b.flash = HIT_FLASH_SECONDS;
   }
 
-  /** Their gun went off: a kick back. */
+  /** Their gun went off: a kick back (and spent cases out of a chaingun). */
   fired(id: PlayerId) {
     const b = this.bodies.get(id);
-    if (b) b.recoil = 1;
+    if (!b) return;
+    b.recoil = 1;
+    const gun = this.heldGun(b);
+    const eject = gun?.userData.eject as { x: number; y: number; z: number } | undefined;
+    if (!gun || !eject || !b.root.visible) return;
+    const w = gun.matrixWorld;
+    this.ejecta.emit(
+      this.ev[0].set(eject.x, eject.y, eject.z).applyMatrix4(w),
+      this.ev[1].set(0, -1, 0).transformDirection(w),
+      this.ev[2].set(0, 0, 1).transformDirection(w),
+      this.ev[3].set(1, 0, 0).transformDirection(w),
+    );
+    beltSwayFor(gun)?.shake(2);
   }
 
   update(dt: number) {
-    for (const b of this.bodies.values()) this.animate(b, dt);
+    for (const b of this.bodies.values()) {
+      this.animate(b, dt);
+      // A hanging belt swings with the body's movement (placed as of the last frame drawn).
+      const gun = b.root.visible ? this.heldGun(b) : null;
+      if (gun) beltSwayFor(gun)?.update(dt, gun.matrixWorld);
+    }
+    this.ejecta.update(dt, DOWN);
+  }
+
+  /** The gun model in their hands, if it's loaded and has moving parts worth the trouble (the chaingun). */
+  private heldGun(b: Body): THREE.Object3D | null {
+    if (b.state.weapon !== "chaingun") return null;
+    return b.guns.get("chaingun")?.children[0] ?? null;
   }
 
   private animate(b: Body, dt: number) {

@@ -141,6 +141,8 @@ class Gun:
         self.parts = []
         self.spin = []
         self.spin_at = None
+        # A hanging belt: segments, each [pivot (x, y, z), parts], hinged one below the other.
+        self.belt = []
 
     def _add(self, me, m, loc, rot, scale, spin):
         o = new_obj("p", me)
@@ -148,8 +150,23 @@ class Gun:
         o.location = loc
         o.rotation_euler = Euler(rot)
         o.scale = scale
-        (self.spin if spin else self.parts).append(o)
+        if spin:
+            self.spin.append(o)
+        elif self.belt and self.belt[-1][2]:
+            self.belt[-1][1].append(o)
+        else:
+            self.parts.append(o)
         return o
+
+    def belt_segment(self, pivot):
+        """Parts added from now on hang from `pivot`, below the previous segment (`belt_end` stops)."""
+        if self.belt:
+            self.belt[-1][2] = False
+        self.belt.append([pivot, [], True])
+
+    def belt_end(self):
+        if self.belt:
+            self.belt[-1][2] = False
 
     def box(self, x0, x1, w, z0, z1, m, y=0.0, rot=(0, 0, 0), spin=False):
         """A box from x0 to x1, w wide (centred on y), z0 to z1; rot turns it about its centre."""
@@ -261,6 +278,13 @@ class Gun:
         join(self.parts, f"{self.id}_body", None)
         if self.spin:
             join(self.spin, f"{self.id}_spinner", self.spin_at)
+        # Belt segments, each hung from the one before (the game swings them about their pivots).
+        parent, at = self.root, Vector((0, 0, 0))
+        for i, (pivot, objs, _) in enumerate(self.belt):
+            seg = join(objs, f"{self.id}_belt{i}", pivot)
+            seg.parent = parent
+            seg.location = Vector(pivot) - at
+            parent, at = seg, Vector(pivot)
 
 
 def machinegun():
@@ -402,31 +426,103 @@ def nailgun():
 
 
 def chaingun():
+    """A rotary gun with an open barrel cage: six barrels spread wide round a central core, held by collars
+    and rings; a chain drive from a motor drum underneath to a sprocket on the rotor; a chunky body with a
+    crank lever on the right; a long belt hanging from a feed port on the left. Cage, core and sprocket spin."""
     g = Gun("chaingun")
-    g.box(-7, 9, 3.8, 0.0, 5.6, GUNMETAL)
-    g.box(-6, 7, 3.86, 0.6, 2.0, POLY)
-    g.box(-4, 6, 0.8, 7.4, 8.0, POLY)  # carry handle
-    g.box(-4, -3, 0.8, 5.6, 8.0, POLY)
-    g.box(5, 6, 0.8, 5.6, 8.0, POLY)
-    g.box(-1, 7, 3.2, 1.0, 5.0, BRASS, y=2.6)  # ammo box on the left
-    g.box(-0.6, 6.6, 3.3, 3.8, 4.6, GUNMETAL, y=2.6)
-    g.cyl(9, 10.5, 2.0, GUNMETAL, z=2.8)  # motor housing
-    g.ring(10.5, 1.85, 0.15, G_AMBER, z=2.8)
-    g.pistol_grip(-2)
-    g.box(-10, -7, 3.0, 0.4, 5.2, RUBBER)  # back plate
-    g.box(-6, 8, 0.06, 4.4, 4.7, G_AMBER, y=-1.92)
-    # The spinning barrels, built round their axis.
-    g.spin_at = (0, 0, 2.8)
-    for i in range(6):
-        a = 2 * math.pi * i / 6
-        g.cyl(10.5, 30, 0.42, STEEL, y=math.cos(a) * 1.15, z=2.8 + math.sin(a) * 1.15, seg=12, spin=True)
-        g.cyl(29.7, 30.05, 0.26, BORE, y=math.cos(a) * 1.15, z=2.8 + math.sin(a) * 1.15, seg=10, spin=True)
-    for x in (16, 23.5, 28.6):
-        g.cyl(x, x + 0.9, 1.75, GUNMETAL, z=2.8, seg=6, spin=True)
-    g.cyl(10.5, 29, 0.4, GUNMETAL, z=2.8, seg=8, spin=True)  # hub
-    g.mark("support", 3.5, 0, 8.4)  # top handle
-    g.mark("muzzle", 30, 0, 2.8)
-    g.finish()
+    # Chunky body, polymer side panels, amber status lights, back plate.
+    g.profile([(-9.0, 0.2, 0.6), (2.0, 0.6, 0.4), (2.6, 1.2, 0.3), (2.6, 4.8, 0.3), (2.0, 5.6, 0.4), (-7.5, 5.9, 0.8), (-9.0, 4.6, 0.8)],
+              3.8, GUNMETAL)
+    g.profile([(-7.8, 1.2), (1.0, 1.4), (1.0, 4.6), (-7.8, 4.8)], 3.86, POLY, radius=0.4)
+    g.profile([(-9.8, 0.6), (-9.0, 0.6), (-9.0, 5.0), (-9.8, 5.0)], 3.2, GUNMETAL, radius=0.4)
+    for s in (1, -1):
+        for k in range(3):
+            g.box(-6.5 + k * 0.9, -6.0 + k * 0.9, 0.05, 4.2, 4.5, G_AMBER, y=s * 1.95)
+    # Rotor housing, ribbed, with a crank lever on the right.
+    g.cyl(2.6, 6.2, 2.9, GUNMETAL, z=3.0, seg=28)
+    for k in range(5):
+        g.ring(3.0 + k * 0.6, 2.92, 0.09, GUNMETAL, z=3.0, seg=28)
+    g.cyl(3.6, 4.6, 0.7, STEEL, y=-3.0, z=3.0, seg=12, rot=(0, 0, math.pi / 2))  # crank hub
+    g.cyl(-0.8, 1.6, 0.28, STEEL, y=-3.4, z=1.6, seg=10, rot=(0, -0.5, math.pi / 2))
+    g.cyl(-0.6, 0.2, 0.42, RUBBER, y=-4.1, z=0.6, seg=10, rot=(0, -0.5, math.pi / 2))
+    # Motor drum underneath and the chain from its sprocket up round the rotor's.
+    g.cyl(3.4, 7.4, 1.3, GUNMETAL, z=-0.6, seg=20)
+    g.cyl(7.4, 7.7, 1.0, STEEL, z=-0.6, seg=6)
+    big, small, zb, zs, xc = 3.05, 1.4, 3.0, -0.6, 6.9
+    links = []
+    for k in range(26):  # over the top of the rotor sprocket
+        a = math.pi * k / 25
+        links.append((math.cos(a) * big, zb + math.sin(a) * big, a))
+    for k in range(5):  # down the left side
+        t = (k + 1) / 6
+        links.append((-big + (big - small) * t * 0, zb + (zs - zb) * t, math.pi))
+    for k in range(13):  # under the motor sprocket
+        a = math.pi + math.pi * k / 12
+        links.append((math.cos(a) * small, zs + math.sin(a) * small, a))
+    for k in range(5):  # up the right side
+        t = (k + 1) / 6
+        links.append((big, zs + (zb - zs) * t, 0))
+    for y, z, a in links:
+        g.box(xc - 0.45, xc + 0.45, 0.6, z - 0.24, z + 0.24, POLY, y=y, rot=(a - math.pi / 2, 0, 0))
+    # A long belt of rounds hanging free from the feed port on the left, looping down below the gun.
+    g.box(-2.6, 0.6, 0.3, 2.4, 4.2, BORE, y=1.9)  # feed port
+    path = [(2.0, 3.3), (3.1, 3.7), (4.2, 3.0), (4.6, 1.2), (4.4, -1.0), (3.8, -3.0), (2.8, -4.6), (1.6, -5.6), (0.4, -6.0)]
+    seg = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(path, path[1:])]
+    pts, step, d = [], 0.62, 0.0
+    while d <= sum(seg):
+        rest, i = d, 0
+        while rest > seg[i] and i < len(seg) - 1:
+            rest -= seg[i]
+            i += 1
+        f = min(rest / seg[i], 1)
+        pts.append((path[i][0] + (path[i + 1][0] - path[i][0]) * f, path[i][1] + (path[i + 1][1] - path[i][1]) * f))
+        d += step
+    # Hinged in segments: the first (through the arc) from the port, then five rounds a segment.
+    cuts = [0, 7, 12, 17, 22, 27, len(pts)]
+    for a, b in zip(cuts, cuts[1:]):
+        if a >= len(pts):
+            break
+        py, pz = (2.0, 3.3) if a == 0 else ((pts[a - 1][0] + pts[a][0]) / 2, (pts[a - 1][1] + pts[a][1]) / 2)
+        g.belt_segment((-1.0, py, pz))
+        for y, z in pts[a:b]:
+            g.cyl(-2.3, 0.0, 0.3, BRASS, y=y, z=z, seg=10)
+            g.cyl(0.0, 0.7, 0.3, BRASS, y=y, z=z, r1=0.1, seg=10)  # bullet
+            for x in (-1.9, -0.9):
+                g.box(x, x + 0.45, 0.66, z - 0.36, z + 0.36, GUNMETAL, y=y)  # links
+    g.belt_end()
+    # Ejection port on the right: spent cases and links fly out of it.
+    g.box(-2.8, 0.4, 0.12, 2.5, 3.9, BORE, y=-1.95)
+    g.mark("eject", -1.2, -2.1, 3.2)
+    # Front grip under the body; pistol grip at the rear.
+    g.profile([(-1.0, 0.6), (0.9, 0.6), (0.7, -2.8), (-0.8, -2.8)], 1.3, POLY, radius=0.5)
+    g.rifle_grip(-5.0)
+    # The spinning part, built round its axis: sprocket, central core (machined bands, a hazard band),
+    # six barrels spread wide in collars and rings, the front cap.
+    g.spin_at = (0, 0, 3.0)
+    g.cyl(6.2, 7.6, 2.75, GUNMETAL, z=3.0, seg=28, spin=True)
+    g.cyl(7.6, 11.0, 1.25, GUNMETAL, z=3.0, seg=20, spin=True)
+    for k in range(5):
+        g.ring(8.0 + k * 0.6, 1.28, 0.08, STEEL, z=3.0, seg=20, spin=True)
+    g.cyl(11.0, 12.6, 1.3, HAZARD, z=3.0, seg=20, spin=True)
+    for k in range(4):
+        g.box(11.1 + k * 0.4, 11.3 + k * 0.4, 2.64, 2.2, 3.8, POLY, spin=True)
+    g.cyl(12.6, 17.0, 1.2, STEEL, z=3.0, seg=20, spin=True)
+    g.cyl(17.0, 18.2, 1.45, GUNMETAL, z=3.0, seg=20, spin=True)
+    g.cyl(18.2, 24.6, 1.0, GUNMETAL, z=3.0, seg=18, spin=True)
+    g.cyl(24.6, 26.0, 1.55, GUNMETAL, z=3.0, seg=8, spin=True)
+    g.cyl(26.0, 26.3, 0.5, STEEL, z=3.0, seg=12, spin=True)
+    for k in range(6):
+        a = 2 * math.pi * k / 6
+        y, z = math.cos(a) * 2.3, 3.0 + math.sin(a) * 2.3
+        g.cyl(7.6, 27.6, 0.36, STEEL, y=y, z=z, seg=12, spin=True)
+        g.cyl(27.3, 27.65, 0.22, BORE, y=y, z=z, seg=10, spin=True)
+        for x in (14.0, 25.0):
+            g.cyl(x, x + 0.9, 0.62, GUNMETAL, y=y, z=z, seg=12, spin=True)
+    for x in (14.45, 25.45):
+        g.ring(x, 2.3, 0.16, GUNMETAL, z=3.0, seg=30, spin=True)
+    g.mark("support", 0.0, 0, -1.2)
+    g.mark("muzzle", 27.6, 0, 3.0)
+    g.finish(0.1)
 
 
 def grenadelauncher():
@@ -600,10 +696,13 @@ if preview:
         if only:
             views.append(("three-quarter", "PERSP", (40, -62, 16), (78, 0, 33)))
             views.append(("left", "PERSP", (40, 62, 16), (78, 0, 147)))
+        # Cameras are set for a gun centred near x = 6; slide them to this gun's middle.
+        xs = [(c.matrix_world @ Vector(v)).x for c in r.children_recursive if c.type == "MESH" for v in c.bound_box]
+        shift = (min(xs) + max(xs)) / 2 - 6
         for name, kind, loc, rot in views:
             cam.data.type = kind
             cam.data.lens = 50
-            cam.location = loc
+            cam.location = (loc[0] + shift, loc[1], loc[2])
             cam.rotation_euler = tuple(math.radians(a) for a in rot)
             sc.render.filepath = os.path.join(preview, f"{r.name}-{name}.png" if only else r.name + ".png")
             bpy.ops.render.render(write_still=True)
