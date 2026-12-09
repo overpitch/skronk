@@ -52,7 +52,7 @@ G_CYAN = mat("glow_cyan", (0, 0, 0), emit=(0.3, 0.85, 1.0))
 G_ORANGE = mat("glow_orange", (0, 0, 0), emit=(1.0, 0.45, 0.15))
 G_YELLOW = mat("glow_yellow", (0, 0, 0), emit=(1.0, 0.85, 0.3))
 G_LIME = mat("glow_lime", (0, 0, 0), emit=(0.6, 1.0, 0.3))
-G_RED = mat("glow_red", (0, 0, 0), emit=(1.0, 0.18, 0.15))
+G_RED = mat("glow_red", (0, 0, 0), emit=(1.0, 0.035, 0.025))
 G_TEAL = mat("glow_teal", (0, 0, 0), emit=(0.35, 1.0, 0.95))
 G_AMBER = mat("glow_amber", (0, 0, 0), emit=(1.0, 0.6, 0.15))
 
@@ -201,6 +201,40 @@ class Gun:
         me = bpy.data.meshes.new("l")
         me.from_pydata(v, [], f)
         return self._add(me, m, (0, y, z), (0, 0, 0), (1, 1, 1), False)
+
+    def hose(self, points, r, m, seg=10, steps=8):
+        """A bent cable through (x, y, z) points (a smooth curve through all of them)."""
+        P = [Vector(q) for q in points]
+        path = []
+        for i in range(len(P) - 1):
+            a, b = P[i], P[i + 1]
+            ta = (b - P[i - 1]) / 2 if i else b - a
+            tb = (P[i + 2] - a) / 2 if i + 2 < len(P) else b - a
+            for k in range(steps + (i == len(P) - 2)):
+                t = k / steps
+                path.append((2 * t**3 - 3 * t**2 + 1) * a + (t**3 - 2 * t**2 + t) * ta + (3 * t**2 - 2 * t**3) * b + (t**3 - t**2) * tb)
+        v, f = [], []
+        side = None
+        for i, q in enumerate(path):
+            d = (path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]).normalized()
+            # Carried along from ring to ring, so the cable doesn't twist.
+            side = d.orthogonal() if side is None else side - d * side.dot(d)
+            side.normalize()
+            up = d.cross(side)
+            v += [tuple(q + (side * math.cos(2 * math.pi * j / seg) + up * math.sin(2 * math.pi * j / seg)) * r) for j in range(seg)]
+        for i in range(len(path) - 1):
+            for j in range(seg):
+                k = (j + 1) % seg
+                f.append((i * seg + j, i * seg + k, (i + 1) * seg + k, (i + 1) * seg + j))
+        me = bpy.data.meshes.new("h")
+        me.from_pydata(v, [], f)
+        return self._add(me, m, (0, 0, 0), (0, 0, 0), (1, 1, 1), False)
+
+    def spoke(self, points, width, m, angle, z, radius=0.15):
+        """A part drawn as (x, distance from the axis at height z), turned `angle` round that axis."""
+        o = self.profile(points, width, m, radius=radius, rot=(angle, 0, 0))
+        o.location = (0, 0, z)
+        return o
 
     def disc(self, x, y, z, r, thick, m, axis="Z", seg=32):
         """A flat cylinder whose axis is `axis`."""
@@ -665,30 +699,73 @@ def rocketlauncher():
 
 
 def laser():
+    """A beam weapon built round its lit laser tube, open to view in a cage of steel rods: a stack of cooling
+    fins, a three-pronged emitter, a power cell where a magazine would be, cables along the side. The skeleton
+    stock is a part your own view leaves out."""
     g = Gun("laser")
-    g.box(-9, 13, 2.6, 0.5, 4.6, CERAMIC)
-    g.box(-8, 12, 2.66, 0.9, 1.8, POLY)
-    g.box(-7, 11, 1.4, 4.6, 5.0, POLY)
-    for i in range(8):  # cooling fins
-        g.box(-5 + i * 1.6, -4.6 + i * 1.6, 1.8, 5.0, 6.0, GUNMETAL)
-    g.cyl(13, 15.5, 1.6, GUNMETAL, z=2.6, r1=1.3)
-    g.cyl(15.5, 18, 1.15, CERAMIC, z=2.6, r1=0.95)
-    g.cyl(18, 20, 0.95, GUNMETAL, z=2.6, r1=0.7)
-    for x in (15.8, 17.2):
-        g.ring(x, 1.18, 0.1, G_RED, z=2.6)
-    g.cyl(19.9, 20.15, 0.5, G_RED, z=2.6, seg=16)  # lens
-    g.mark("muzzle", 20.15, 0, 2.6)
-    g.cyl(-5, 3, 0.65, G_RED, y=1.55, z=2.2, seg=16)  # power cell, lit
-    g.box(-5.5, -4.6, 1.0, 1.4, 3.0, GUNMETAL, y=1.4)
-    g.box(2.6, 3.5, 1.0, 1.4, 3.0, GUNMETAL, y=1.4)
+    zb = 4.3
+    # Receiver: a wedge rising to the cage, polymer side panels, a lit charge gauge each side.
+    g.profile([(-5.4, 1.2, 0.5), (-4.2, 0.6, 0.4), (5.0, 0.6, 0.3), (5.0, 4.5, 0.3), (-3.0, 4.2, 0.8), (-5.4, 3.5, 0.6)], 2.8, GUNMETAL)
+    g.profile([(-4.0, 1.6), (3.6, 1.6), (3.6, 3.0), (2.4, 3.9), (-3.2, 3.5)], 2.94, POLY, radius=0.35)
     for s in (1, -1):
-        g.box(4, 12.5, 0.06, 3.6, 3.85, G_RED, y=s * 1.32)
-    g.pistol_grip(0, GUNMETAL)
-    g.box(-14, -9, 1.6, 1.0, 4.2, CERAMIC)
-    g.box(-14.7, -13.8, 1.8, -0.2, 4.4, RUBBER)
-    g.mark("support", 10, 0, 0.0)
-    g.box(8.6, 11.0, 1.6, -0.6, 0.5, POLY)  # hand stop
-    g.finish()
+        for k in range(5):
+            g.box(-2.6 + k * 0.85, -2.0 + k * 0.85, 0.08, 2.1, 2.7, G_RED, y=s * 1.47)
+    # End cap: where the gun ends in your own view.
+    g.cyl(-6.0, -5.0, 1.35, GUNMETAL, z=2.8, seg=24)
+    g.cyl(-6.2, -5.9, 1.0, STEEL, z=2.8, seg=6)
+    g.ring(-6.0, 1.14, 0.07, G_RED, z=2.8)
+    # The tube's rear end lies in an open channel along the top, between two cheeks.
+    g.cyl(-2.2, 5.0, 0.72, G_RED, z=zb, seg=20)
+    g.lathe([(-3.6, 0.5), (-3.2, 0.95), (-2.0, 0.95)], STEEL, z=zb)
+    for s in (1, -1):
+        g.profile([(-3.4, 3.6, 0.2), (5.0, 3.6, 0.2), (5.0, 5.6, 0.3), (3.6, 5.6, 0.4), (2.4, 5.0, 0.5), (-2.2, 4.9, 0.6)], 0.4, GUNMETAL, y=s * 1.15)
+    for x in (-0.2, 2.4):
+        g.cyl(x, x + 0.4, 0.95, GUNMETAL, z=zb, seg=20)
+    # The laser tube, lit, between clamps held by four rods.
+    g.cyl(4.8, 15.2, 0.72, G_RED, z=zb, seg=20)
+    for x in (5.0, 8.3, 11.6, 14.6):
+        g.cyl(x, x + 0.6, 1.2, GUNMETAL, z=zb, seg=20)
+        for k in range(4):
+            g.spoke([(x, 0.9), (x + 0.6, 0.9), (x + 0.6, 2.1), (x, 2.1)], 0.8, GUNMETAL, math.pi / 4 + k * math.pi / 2, zb)
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2
+        g.cyl(4.6, 15.6, 0.26, STEEL, y=math.cos(a) * 1.75, z=zb + math.sin(a) * 1.75, seg=10)
+    # Cooling fins round a dark core, shrinking towards the front.
+    g.cyl(15.2, 20.6, 1.1, GUNMETAL, z=zb, seg=24)
+    for k in range(7):
+        g.cyl(15.4 + k * 0.7, 15.75 + k * 0.7, 2.25 - k * 0.09, GUNMETAL, z=zb, seg=28)
+    # Emitter: a turned housing, the lens set back in it, three prongs closing in on the beam.
+    g.lathe([(20.2, 1.1), (20.6, 1.7), (22.4, 1.7), (22.9, 1.45)], GUNMETAL, z=zb)
+    g.ring(21.5, 1.7, 0.1, G_RED, z=zb)
+    g.cyl(22.8, 22.98, 1.05, BORE, z=zb, seg=24)
+    g.cyl(22.9, 23.1, 0.6, G_RED, z=zb, seg=20)
+    for k in range(3):
+        a = math.pi / 2 + k * 2 * math.pi / 3
+        g.spoke([(20.8, 1.5), (20.8, 2.2), (23.4, 2.3), (26.6, 1.15), (26.6, 0.8), (23.4, 1.45)], 0.7, GUNMETAL, a, zb, radius=0.2)
+    g.mark("muzzle", 26.6, 0, zb)
+    # Handguard under the cage, and the power cell ahead of the trigger with a lit window.
+    g.profile([(4.6, 0.6, 0.2), (14.8, 1.5, 0.5), (15.0, 2.6, 0.2), (4.6, 2.6, 0.2)], 2.0, POLY)
+    for k in range(4):
+        g.box(9.6 + k * 1.1, 10.1 + k * 1.1, 2.06, 1.6, 2.1, RUBBER)
+    g.profile([(5.0, 1.2), (8.2, 1.2), (8.9, -3.6), (5.9, -3.9)], 1.7, GUNMETAL, radius=0.35)
+    g.profile([(5.75, -3.4), (9.05, -3.1), (9.15, -3.9), (5.85, -4.2)], 1.9, RUBBER, radius=0.2)
+    for s in (1, -1):
+        g.profile([(6.3, 0.0), (7.3, 0.0), (7.7, -2.8), (6.7, -2.9)], 0.06, G_RED, y=s * 0.86)
+    # Cables from the receiver to the emitter, along the left.
+    g.hose([(2.6, 1.2, 3.6), (4.4, 2.0, 4.0), (8.5, 2.35, 3.8), (12.5, 2.4, 3.5), (15.2, 2.55, 3.8), (19.0, 2.35, 4.2), (21.0, 1.5, 4.5)], 0.24, RUBBER)
+    g.hose([(2.6, 1.2, 3.0), (4.6, 2.0, 3.2), (8.5, 2.2, 3.1), (12.5, 2.2, 2.8), (15.0, 1.6, 2.7)], 0.2, CRIMSON)
+    g.box(14.6, 15.2, 0.35, 6.2, 7.0, GUNMETAL)  # front sight post
+    g.rifle_grip(0)
+    # Skeleton stock.
+    for part in (
+        g.profile([(-5.2, 3.6), (-15.4, 4.9), (-15.4, 3.9), (-5.2, 2.5)], 1.2, GUNMETAL, radius=0.2),
+        g.profile([(-5.2, 2.0), (-15.4, -1.4), (-15.4, -2.5), (-5.2, 1.0)], 1.2, GUNMETAL, radius=0.2),
+        g.profile([(-10.2, 4.0), (-11.4, 4.1), (-11.4, -0.4), (-10.2, 0.0)], 0.9, GUNMETAL, radius=0.1),
+        g.profile([(-14.6, 5.2), (-16.2, 5.2), (-16.5, -2.9), (-14.9, -2.9)], 1.8, RUBBER, radius=0.4),
+    ):
+        g.to_stock(part)
+    g.mark("support", 12.0, 0, 1.1)
+    g.finish(0.08)
 
 
 def railgun():
