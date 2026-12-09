@@ -252,6 +252,10 @@ export class ViewModel {
       place.position.y = VIEW_BORE_Y - gun.muzzle.z * VIEW_GUN_SCALE;
       place.scale.setScalar(VIEW_GUN_SCALE);
       const copy = cloneGun(gun);
+      // A tall stock would fill the view; it's at your shoulder, behind the eye.
+      copy.traverse((o) => {
+        if (o.name.endsWith("_stock")) o.visible = false;
+      });
       place.add(copy);
       m.gun = copy;
       m.group.clear();

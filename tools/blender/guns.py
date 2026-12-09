@@ -143,6 +143,8 @@ class Gun:
         self.spin_at = None
         # A hanging belt: segments, each [pivot (x, y, z), parts], hinged one below the other.
         self.belt = []
+        # Parts moved here (`to_stock`) become `<id>_stock`, which your own view leaves out.
+        self.stock = []
 
     def _add(self, me, m, loc, rot, scale, spin):
         o = new_obj("p", me)
@@ -157,6 +159,10 @@ class Gun:
         else:
             self.parts.append(o)
         return o
+
+    def to_stock(self, o):
+        self.parts.remove(o)
+        self.stock.append(o)
 
     def belt_segment(self, pivot):
         """Parts added from now on hang from `pivot`, below the previous segment (`belt_end` stops)."""
@@ -278,6 +284,8 @@ class Gun:
         join(self.parts, f"{self.id}_body", None)
         if self.spin:
             join(self.spin, f"{self.id}_spinner", self.spin_at)
+        if self.stock:
+            join(self.stock, f"{self.id}_stock", None)
         # Belt segments, each hung from the one before (the game swings them about their pivots).
         parent, at = self.root, Vector((0, 0, 0))
         for i, (pivot, objs, _) in enumerate(self.belt):
@@ -526,30 +534,66 @@ def chaingun():
 
 
 def grenadelauncher():
+    """A six-shot revolving launcher: an open frame round a big fluted drum (grenade noses in its chambers),
+    a fat barrel in a perforated heat shield, a heavy muzzle ring, flip-up sight, front grip, and a solid stock
+    whose wrist curves into its pistol grip and whose comb rises to a tall butt."""
     g = Gun("grenadelauncher")
-    g.box(-4, 5, 2.4, 0.4, 4.4, GUNMETAL)
-    g.cyl(4.5, 10, 2.5, OLIVE, z=2.4, seg=6)  # revolving drum
-    for i in range(6):
-        a = 2 * math.pi * i / 6 + math.pi / 6
-        g.cyl(9.8, 10.05, 0.75, BORE, y=math.cos(a) * 1.5, z=2.4 + math.sin(a) * 1.5, seg=12)
-        zc = 2.4 + math.sin(a) * 2.28
-        g.box(5, 9.5, 0.4, zc - 0.1, zc + 0.1, BORE, y=math.cos(a) * 2.28, rot=(a, 0, 0))  # flutes
-    g.cyl(4.2, 4.6, 1.2, STEEL, z=2.4)
-    g.cyl(10, 21, 1.25, GUNMETAL, z=2.4)  # short fat barrel
-    g.cyl(17, 21.4, 1.45, POLY, z=2.4, seg=10)
-    g.muzzle(21.4, 2.4, 0.95)
-    g.box(4, 21, 0.8, 4.6, 5.1, GUNMETAL)  # top strap
-    g.box(14, 16, 0.5, 5.1, 6.2, GUNMETAL)  # sight
-    g.box(14.4, 15.6, 0.56, 5.6, 5.9, G_LIME)
-    g.box(12.5, 14.5, 1.4, -3.4, 1.0, POLY)  # front grip
-    g.pistol_grip(0)
-    g.box(-11, -4, 1.0, 3.2, 4.0, GUNMETAL)  # folding stock frame
-    g.box(-11, -4, 1.0, 0.6, 1.3, GUNMETAL, rot=(0, -0.12, 0))
-    g.box(-11.8, -10.8, 2.0, -0.6, 4.4, RUBBER)
+    z0 = 3.0
+    # Rear receiver, lime strips, and the frame's top and bottom straps round the drum to the trunnion.
+    g.profile([(-5.0, 0.6, 0.6), (3.4, 0.6, 0.3), (3.4, 5.6, 0.3), (-4.2, 5.6, 0.6), (-5.0, 4.6, 0.6)], 2.6, GUNMETAL)
+    g.profile([(-4.0, 1.4), (2.4, 1.4), (2.4, 4.6), (-4.0, 4.6)], 2.66, POLY, radius=0.4)
     for s in (1, -1):
-        g.box(-3, 4, 0.06, 3.6, 3.85, G_LIME, y=s * 1.22)
-    g.mark("support", 13.5, 0, -0.8)
-    g.finish()
+        g.box(-3.4, 1.8, 0.05, 4.95, 5.15, G_LIME, y=s * 1.34)
+    g.profile([(2.6, 5.6, 0.2), (2.6, 6.3, 0.2), (3.6, 6.9, 0.6), (12.8, 6.9, 0.4), (12.8, 5.0, 0.3), (11.0, 5.6, 0.3)], 1.4, GUNMETAL)
+    g.profile([(2.6, 0.6, 0.2), (11.0, 0.4, 0.3), (12.8, 1.0, 0.3), (12.8, -0.6, 0.3), (3.2, -0.9, 0.5), (2.6, -0.2, 0.2)], 1.6, GUNMETAL)
+    g.cyl(10.9, 13.0, 2.1, GUNMETAL, z=z0, seg=24)  # trunnion
+    g.cyl(2.9, 3.5, 1.3, STEEL, z=z0, seg=20)  # spring hub at the back of the drum
+    # The drum: fluted, six chambers, a grenade nose (olive, lime band) in each.
+    g.cyl(3.5, 10.2, 3.0, GUNMETAL, z=z0, seg=36)
+    for k in range(6):
+        a = 2 * math.pi * k / 6
+        b = a + math.pi / 6
+        zc = z0 + math.sin(b) * 2.95
+        g.cyl(4.2, 9.5, 0.55, BORE, y=math.cos(b) * 2.95, z=zc, seg=10)  # flutes
+        cy, cz = math.cos(a) * 1.75, z0 + math.sin(a) * 1.75
+        g.cyl(10.15, 10.25, 0.9, BORE, y=cy, z=cz, seg=16)
+        g.cyl(10.2, 10.45, 0.82, G_LIME, y=cy, z=cz, seg=16)
+        g.cyl(10.45, 10.95, 0.82, OLIVE, y=cy, z=cz, r1=0.4, seg=16)
+    g.cyl(10.2, 10.9, 0.5, STEEL, z=z0, seg=12)  # axle
+    # Barrel, perforated heat shield, muzzle ring.
+    g.cyl(13.0, 24.0, 1.45, GUNMETAL, z=z0, seg=24)
+    g.cyl(13.6, 20.6, 1.8, POLY, z=z0, seg=12)
+    for k in range(5):
+        for s in (1, -1):
+            g.cyl(14.4 + k * 1.3, 14.4 + k * 1.3 + 0.08, 0.35, BORE, y=s * 1.8, z=z0, seg=10, rot=(0, 0, math.pi / 2))
+        g.box(14.1 + k * 1.3, 14.7 + k * 1.3, 0.6, z0 + 1.65, z0 + 1.85, BORE)
+    g.cyl(22.6, 24.4, 1.7, GUNMETAL, z=z0, seg=12)
+    g.muzzle(24.4, z0, 1.2)
+    # Flip-up sight on top (a lime post), and a rear aperture.
+    g.profile([(6.0, 6.8), (7.4, 6.8), (7.0, 8.6), (6.4, 8.6)], 0.4, GUNMETAL, radius=0.15)
+    g.box(6.5, 6.9, 0.2, 8.3, 8.7, G_LIME)
+    g.profile([(-3.6, 5.5), (-2.0, 5.5), (-2.2, 6.6), (-3.4, 6.6)], 1.0, GUNMETAL, radius=0.2)
+    # Rail and vertical grip under the heat shield.
+    g.box(13.4, 19.6, 1.0, 0.8, 1.25, GUNMETAL)
+    g.profile([(14.4, 1.0), (16.4, 1.0), (16.1, -2.6), (14.7, -2.6)], 1.25, POLY, radius=0.5)
+    for k in range(3):
+        g.box(14.6, 16.2, 1.32, -0.4 - k * 0.7, -0.2 - k * 0.7, RUBBER)
+    # One solid stock: a thin wrist curving down into its own pistol grip, the comb rising to a tall butt
+    # above the bore, a rubber pad; trigger guard and trigger under the receiver.
+    # The whole stock is its own part, left out of your own view (it would be at your shoulder, behind the eye);
+    # a slightly smaller wrist and grip inside it stay.
+    g.profile([(-4.6, 4.8, 0.3), (-7.4, 4.1, 0.8), (-8.4, 3.9, 0.8), (-8.4, -0.3, 0.5), (-7.3, -0.6, 0.5), (-6.15, -2.4, 0.6),
+               (-5.0, -3.6, 0.5), (-3.9, -3.25, 0.4), (-4.2, -1.6, 0.6), (-3.6, 0.35, 0.3), (-4.6, 0.7, 0.2)], 2.0, POLY)
+    g.to_stock(g.profile([(-4.6, 5.0, 0.3), (-7.5, 4.3, 1.2), (-10.5, 4.4, 1.5), (-15.0, 6.3, 1.5), (-19.0, 7.3, 0.6), (-19.2, -3.0, 0.6),
+               (-14.0, -1.9, 1.5), (-9.5, -0.7, 1.2), (-7.4, -0.8, 0.9), (-6.3, -2.5, 0.9), (-5.0, -3.8, 0.6), (-3.7, -3.4, 0.5),
+               (-4.0, -1.6, 0.8), (-3.4, 0.4, 0.4), (-4.6, 0.6, 0.2)], 2.2, POLY))
+    g.to_stock(g.profile([(-19.0, 7.35, 0.3), (-20.1, 7.2, 0.5), (-20.3, -2.9, 0.5), (-19.2, -3.05, 0.3)], 2.3, RUBBER))
+    g.profile([(-3.4, 0.6, 0), (-3.4, -0.95, 0.3), (-0.2, -0.95, 0.3), (-0.2, 0.6, 0), (-0.45, 0.6, 0), (-0.45, -0.7, 0.15),
+               (-3.15, -0.7, 0.15), (-3.15, 0.6, 0)], 0.5, GUNMETAL)
+    g.profile([(-2.0, 0.6), (-1.65, 0.6), (-1.75, -0.1), (-1.55, -0.45), (-1.8, -0.5), (-2.05, 0.0)], 0.25, STEEL, radius=0.1)
+    g.mark("grip", -5.0, 0, -1.6)
+    g.mark("support", 15.4, 0, -1.0)
+    g.finish(0.1)
 
 
 def rocketlauncher():
