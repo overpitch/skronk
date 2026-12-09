@@ -150,17 +150,6 @@ export class ViewModel {
       part(box(1.1, 1.1, 2.6), dark, 0, 2.4, -1); // sight
     });
 
-    model("nailgun", { flashAt: new THREE.Vector3(0, 0.4, -12), flashColor: 0xd0d0c0, kickBack: 1.2, kickPitch: 0.08 }, (part) => {
-      part(box(2.6, 2.8, 8), metal, 0, 0, 0.5, false);
-      // Two barrels side by side, and a nail drum underneath.
-      tube(part, 0.45, 0.45, 8, dark, 0.55, 0.6, -7.5, false);
-      tube(part, 0.45, 0.45, 8, dark, -0.55, 0.6, -7.5, false);
-      tube(part, 1.6, 1.6, 2, metal, 0, -1.6, -2.5, false);
-      part(box(0.3, 0.4, 6), new THREE.MeshBasicMaterial({ color: 0xffe070 }), 1.4, 1.1, 0);
-      const grip = part(box(1.7, 3.6, 2), dark, 0, -2.4, 3, false);
-      grip.rotation.x = -0.35;
-    });
-
     model("chaingun", { flashAt: new THREE.Vector3(0, 0.3, -13), flashColor: 0xfff0b0, kickBack: 0.8, kickPitch: 0.05 }, (part) => {
       part(box(3, 3, 7), dark, 0, 0, 1, false);
       // A cluster of barrels that spins with the gun.

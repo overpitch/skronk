@@ -456,15 +456,6 @@ describe("weapons batch two", () => {
   const W = (id: string) => weaponIndex(id);
   const keepAlive = (...ps: PlayerState[]) => ps.forEach((p) => ((p.health = 100), (p.armor = 0), (p.protectedUntil = 0)));
 
-  it("nailgun: nails slower than bullets, more damage each", () => {
-    expect(weaponById("nailgun").speed).toBeLessThan(weaponById("machinegun").speed);
-    expect(weaponById("nailgun").damage).toBeGreaterThan(weaponById("machinegun").damage);
-    const { world, a } = duel(400);
-    arm(a, W("nailgun"));
-    const events = run(world, 60, { 1: { fire: true } });
-    expect(hitsOn(events, 2).length).toBeGreaterThan(3);
-  });
-
   it("chaingun: starts slow and spins up while held", () => {
     const { world, a } = duel(2000);
     arm(a, W("chaingun"));
@@ -507,8 +498,8 @@ describe("weapons batch two", () => {
     expect(back).toBeDefined();
   });
 
-  it("keys: 0 picks the tenth and last slot", () => {
-    expect(WEAPONS[9].id).toBe("ricochet");
-    expect(WEAPONS).toHaveLength(10);
+  it("keys: nine weapons, 9 picks the last", () => {
+    expect(WEAPONS[8].id).toBe("ricochet");
+    expect(WEAPONS).toHaveLength(9);
   });
 });

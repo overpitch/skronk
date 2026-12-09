@@ -461,12 +461,6 @@ export class PlayerModels {
       dw && block(1, 18, 1, this.visorMat, 15, -6.8, 1.5),
     );
     model(
-      "nailgun",
-      block(4.5, 18, 5, this.gunMat, 14, -3, -4),
-      block(3.6, 10, 2, this.gunMat, 28, -3, -3), // twin barrels
-      block(4, 5, 5, this.gunMat, 16, -3, -7.5), // nail drum
-    );
-    model(
       "chaingun",
       block(5, 14, 6, this.gunMat, 12, -3, -4),
       block(4.6, 16, 4.6, this.gunMat, 27, -3, -3.5), // barrel cluster

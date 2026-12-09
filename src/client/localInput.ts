@@ -133,7 +133,7 @@ export class LocalInput {
       this.keys.add(e.code);
       if (e.code === "Tab") e.preventDefault(); // held for the scoreboard, not moving focus
       if (e.code === "KeyE" && !e.repeat) this.portalPresses++;
-      // Number keys pick a weapon by slot: 1-9, then 0 for the tenth.
+      // Number keys pick a weapon by slot: 1-9 (0 would pick a tenth, if there were one).
       const digit = /^Digit([0-9])$/.exec(e.code);
       const slot = digit ? Number(digit[1]) || 10 : 0;
       if (slot && !e.repeat && slot <= WEAPON_COUNT) this.weaponRequest = { slot };

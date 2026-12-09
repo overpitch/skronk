@@ -548,10 +548,6 @@
 "origin" "-640 280 17"
 }
 {
-"classname" "pickup_nailgun"
-"origin" "300 400 17"
-}
-{
 "classname" "pickup_laser"
 "origin" "-192 300 -239"
 }

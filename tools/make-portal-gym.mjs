@@ -82,7 +82,6 @@ writeMap("portal_gym", {
     { classname: "pickup_grenadelauncher", origin: "100 -100 17" },
     // The chasm's floor holds the laser (stairs lead back up); the rest round the hall.
     { classname: "pickup_chaingun", origin: "-640 280 17" },
-    { classname: "pickup_nailgun", origin: "300 400 17" },
     { classname: "pickup_laser", origin: "-192 300 -239" },
     { classname: "pickup_ricochet", origin: "800 -400 17" },
     // Horde: monsters come from the east end, round the fling pit and off the high ledge;

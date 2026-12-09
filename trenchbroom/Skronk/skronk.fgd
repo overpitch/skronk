@@ -37,11 +37,6 @@
     amount(integer) : "Ammo it comes with" : 10
 ]
 
-@PointClass size(-16 -16 -16, 16 16 16) color(168 168 160) = pickup_nailgun : "Nailgun"
-[
-    amount(integer) : "Ammo it comes with" : 40
-]
-
 @PointClass size(-16 -16 -16, 16 16 16) color(224 192 64) = pickup_chaingun : "Chaingun"
 [
     amount(integer) : "Ammo it comes with" : 100

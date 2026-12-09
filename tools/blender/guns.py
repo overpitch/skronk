@@ -206,6 +206,17 @@ class Gun:
         self.box(x + 2.0, x + 2.35, 0.25, -0.9, 0.4, STEEL, rot=(0, 0.25, 0))  # trigger
         self.mark("grip", x - 0.2, 0, -1.4)
 
+    def rifle_grip(self, dx=0.0):
+        """The MG's shaped pistol grip, trigger guard and trigger, moved `dx` along; marks the hand."""
+        sh = lambda pts: [(p[0] + dx,) + tuple(p[1:]) for p in pts]
+        self.profile(sh([(-1.4, 0.55, 0.1), (1.0, 0.55, 0.1), (0.75, -0.4, 0.3), (0.35, -1.3, 0.5), (0.55, -2.2, 0.5), (0.1, -3.2, 0.5),
+                         (-0.2, -4.4, 0.4), (-2.6, -4.6, 0.5), (-2.2, -2.0, 0.6), (-1.9, -0.3, 0.8), (-2.0, 0.4, 0.3)]), 1.3, POLY)
+        self.profile(sh([(1.0, 0.5, 0), (1.0, -0.95, 0.3), (3.9, -0.95, 0.3), (3.9, 0.3, 0), (3.65, 0.3, 0), (3.65, -0.7, 0.15),
+                         (1.25, -0.7, 0.15), (1.25, 0.5, 0)]), 0.5, GUNMETAL)
+        self.profile(sh([(2.0, 0.5), (2.35, 0.5), (2.25, -0.2), (2.45, -0.55), (2.2, -0.6), (1.95, -0.1)]), 0.25, STEEL, radius=0.1)
+        self.box(-2.0 + dx, 4.0 + dx, 1.8, 0.4, 1.7, GUNMETAL)  # the lower the grip hangs from
+        self.mark("grip", -0.7 + dx, 0, -1.6)
+
     def muzzle(self, x, z, r, y=0.0, mark=True):
         """The dark bore at the end of a barrel, and (unless told not to) the muzzle mark."""
         self.cyl(x - 0.3, x + 0.02, r, BORE, y=y, z=z)
@@ -343,26 +354,51 @@ def shotgun():
 
 
 def nailgun():
+    """Not built (the nailgun was dropped from the game); kept for its look. An industrial framing nailer made into a weapon: pneumatic driver cylinder, toothed nose, an angled
+    strip of nails under it, a pressure tank for a lower stock with a hose to the body, a lit gauge."""
     g = Gun("nailgun")
-    g.box(-5, 11, 2.8, 0.6, 4.6, GUNMETAL)
-    g.box(-4, 9, 2.86, 3.4, 4.0, HAZARD)  # stripe
-    for s in (1, -1):
-        g.cyl(11, 25, 0.48, STEEL, y=s * 0.62, z=2.7)
-        g.muzzle(25, 2.7, 0.3, y=s * 0.62, mark=False)
-    for x in (13, 17.5, 22):
-        g.box(x, x + 1, 2.4, 1.9, 3.5, GUNMETAL)  # barrel clamps
-    for i in range(7):  # cooling fins
-        g.box(12 + i * 1.5, 12.4 + i * 1.5, 2.4, 2.0, 4.2, GUNMETAL)
-    g.disc(6.0, 0, -1.1, 2.5, 2.2, GUNMETAL, axis="Z")  # nail drum
-    g.disc(6.0, 0, -1.1, 1.0, 2.4, POLY, axis="Z")
-    g.ring(6.0, 2.5, 0.12, G_YELLOW, z=-1.1).rotation_euler = Euler((0, math.pi / 2, 0))
-    g.pistol_grip(-1)
-    g.box(-12, -5, 1.6, 1.2, 4.0, POLY)
-    g.box(-12.8, -11.8, 1.8, 0.0, 4.4, RUBBER)
-    g.box(-3, 9, 0.6, 4.6, 5.0, G_YELLOW)  # top strip
-    g.mark("support", 14.5, 0, 1.0)
-    g.mark("muzzle", 25, 0, 2.7)
-    g.finish()
+    # Driver cylinder with cooling rings and a hazard band, a tapered cap, the nose and its toothed tip.
+    g.cyl(4, 16, 1.7, GUNMETAL, z=3.4, seg=24)
+    for k in range(6):
+        g.ring(5.2 + k * 1.3, 1.72, 0.14, GUNMETAL, z=3.4)
+    g.cyl(13.4, 15.2, 1.74, HAZARD, z=3.4, seg=24)
+    for x in (13.4, 15.2):
+        g.ring(x, 1.74, 0.1, POLY, z=3.4)
+    g.cyl(16, 17.5, 1.7, GUNMETAL, z=3.4, r1=1.0, seg=24)
+    g.cyl(17.5, 20.3, 0.5, STEEL, z=3.0, seg=14)
+    g.cyl(20.2, 20.9, 0.72, GUNMETAL, z=3.0, seg=8)
+    g.muzzle(20.9, 3.0, 0.3)
+    # Rear housing in industrial yellow, black top cap.
+    g.profile([(-3.2, 1.6, 0.3), (4.2, 1.6, 0.2), (4.2, 5.0, 0.3), (2.0, 5.5, 0.8), (-2.0, 5.1, 0.8), (-3.2, 4.0, 0.6)], 2.4, HAZARD)
+    g.profile([(-2.2, 4.9), (2.6, 5.3), (2.6, 5.8), (-1.8, 5.5)], 1.6, POLY, radius=0.3)
+    # Pressure gauge on the left side, lit.
+    g.disc(0.6, 1.3, 3.4, 0.75, 0.3, GUNMETAL, axis="Y")
+    g.disc(0.6, 1.47, 3.4, 0.6, 0.06, G_AMBER, axis="Y")
+    g.box(0.55, 0.65, 0.04, 3.4, 3.9, POLY, y=1.51)  # needle
+    # Coil drum of nails under the driver: canister, hazard lid, a window onto the brass coil, a feed neck.
+    g.disc(13.2, 0, 0.3, 1.7, 2.6, GUNMETAL, axis="Z")
+    g.disc(13.2, 0, -1.05, 1.75, 0.3, HAZARD, axis="Z")
+    g.disc(13.2, 0, 0.35, 1.72, 1.1, BRASS, axis="Z")
+    for k in range(8):
+        a = 2 * math.pi * k / 8
+        g.box(13.2 + math.cos(a) * 1.6 - 0.25, 13.2 + math.cos(a) * 1.6 + 0.25, 0.5, -0.25, 0.95, GUNMETAL,
+              y=math.sin(a) * 1.6, rot=(0, 0, a))  # window bars
+    g.box(12.2, 14.2, 1.0, 1.5, 2.1, GUNMETAL)
+    # Pistol grip, guard and trigger (as the MG's), and a front grip under the cylinder.
+    g.rifle_grip(-1.5)
+    g.profile([(6.4, 1.8), (8.0, 1.8), (7.8, -1.4), (6.6, -1.4)], 1.2, POLY, radius=0.5)
+    # Pressure tank as the lower stock, a top tube, a rounded butt; the hose on the left.
+    g.cyl(-12, -3.4, 1.15, GUNMETAL, z=0.4, seg=20)
+    g.cyl(-7.6, -6.6, 1.18, HAZARD, z=0.4, seg=20)
+    g.cyl(-12.5, -3.2, 0.45, GUNMETAL, z=4.0, seg=12)
+    g.profile([(-13.6, 4.8, 1.0), (-12.4, 4.8, 0.4), (-12.4, -1.1, 0.4), (-13.6, -1.1, 1.0)], 2.2, POLY)
+    pts = [(-3.3, 0.9), (-1.2, 1.0), (0.8, 1.35), (3.0, 1.9)]
+    for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
+        ln = math.hypot(x1 - x0, z1 - z0)
+        g.cyl((x0 + x1) / 2 - ln / 2, (x0 + x1) / 2 + ln / 2, 0.28, RUBBER, y=1.35, z=(z0 + z1) / 2, seg=10,
+              rot=(0, -math.atan2(z1 - z0, x1 - x0), 0))
+    g.mark("support", 7.2, 0, 0.0)
+    g.finish(0.1)
 
 
 def chaingun():
@@ -520,7 +556,7 @@ def ricochet():
     g.finish()
 
 
-for build in (machinegun, shotgun, nailgun, chaingun, grenadelauncher, rocketlauncher, laser, railgun, ricochet):
+for build in (machinegun, shotgun, chaingun, grenadelauncher, rocketlauncher, laser, railgun, ricochet):
     build()
 
 bpy.ops.export_scene.gltf(

@@ -63,7 +63,6 @@ export class Sfx {
           else if (e.weapon === "rocketlauncher") this.launch(gain, pan);
           else if (e.weapon === "grenadelauncher") this.thunk(gain, pan);
           else if (e.weapon === "railgun") this.zap(gain, pan);
-          else if (e.weapon === "nailgun") this.tick(gain, pan);
           else if (e.weapon === "chaingun") this.shot(gain * 0.7, pan);
           else if (e.weapon === "laser") this.buzz(gain, pan);
           else if (e.weapon === "ricochet") this.whirr(gain, pan);
@@ -448,14 +447,6 @@ export class Sfx {
     const f = 70 + Math.random() * 40;
     this.drop(dest, f * 1.3, f, 0.8, 0.45, "sawtooth");
     this.noiseBurst(dest, "bandpass", 400, 250, 0.7, 0.25, 4);
-  }
-
-  /** Nailgun: a sharp metal tick. */
-  private tick(gain: number, pan: number) {
-    if (gain <= 0.01) return;
-    const dest = this.out(gain * 0.7, pan);
-    this.noiseBurst(dest, "highpass", 4000, 3000, 0.03, 0.5);
-    this.drop(dest, 900, 600, 0.04, 0.2, "square");
   }
 
   /** Laser: a buzzing hum, at most a few times a second however fast it fires. */

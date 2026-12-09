@@ -1,6 +1,6 @@
 /**
  * The weapons: what each one does, and the trigger, switching and ammo rules
- * they share: fists, machine gun, shotgun, nailgun, chaingun, grenade launcher,
+ * they share: fists, machine gun, shotgun, chaingun, grenade launcher,
  * rocket launcher, laser, railgun, Ricochet.
  *
  * The ids are plain names, used in code and in map entities (pickup_shotgun).
@@ -17,7 +17,6 @@ export type WeaponId =
   | "fists"
   | "machinegun"
   | "shotgun"
-  | "nailgun"
   | "chaingun"
   | "grenadelauncher"
   | "rocketlauncher"
@@ -172,23 +171,6 @@ export const WEAPONS: readonly WeaponSpec[] = [
   },
   {
     ...base,
-    id: "nailgun",
-    name: "Nailgun",
-    shot: "projectile",
-    fireTicks: secondsToTicks(0.1),
-    // More damage than the machine gun, but the nails are slower: you lead your target.
-    damage: 12,
-    speed: 1400,
-    spread: 0.012,
-    radius: 3,
-    knockback: 25,
-    ammoPerShot: 1,
-    maxAmmo: 150,
-    pickupAmmo: 40,
-    boxAmmo: 30,
-  },
-  {
-    ...base,
     id: "chaingun",
     name: "Chaingun",
     shot: "hitscan",
@@ -335,7 +317,7 @@ export const SPAWN_AMMO = 100;
 export const SWITCH_TICKS = secondsToTicks(0.25);
 
 /** With the trigger pulled on an empty weapon, switch to the first of these that has ammo. */
-const EMPTY_SWITCH_ORDER = ["chaingun", "nailgun", "shotgun", "machinegun", "laser", "railgun", "ricochet", "rocketlauncher", "grenadelauncher", "fists"].map(weaponIndex);
+const EMPTY_SWITCH_ORDER = ["chaingun", "shotgun", "machinegun", "laser", "railgun", "ricochet", "rocketlauncher", "grenadelauncher", "fists"].map(weaponIndex);
 
 /** The part of a player the trigger works on. */
 export interface Armed {
@@ -426,7 +408,7 @@ export function falloffShare(spec: WeaponSpec, distance: number): number {
  * from shot to shot without randomness.
  */
 export function pelletOffsets(spec: WeaponSpec, turn: number): [number, number][] {
-  // One shot with a spread (chaingun, nailgun): somewhere inside it, varying shot to shot.
+  // One shot with a spread (chaingun): somewhere inside it, varying shot to shot.
   if (spec.pellets <= 1) {
     if (spec.spread <= 0) return [[0, 0]];
     const r = spec.spread * ((turn * 7.3) % 1);

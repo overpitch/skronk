@@ -639,7 +639,7 @@ export class World {
 
   private launch(p: PlayerState, spec: WeaponSpec, eye: Vec3, dir: Vec3): number {
     if (spec.spread > 0) {
-      // A little spread (the nailgun): somewhere inside it, varying shot to shot.
+      // A little spread (any projectile gun given one): somewhere inside it, varying shot to shot.
       const [r, u] = pelletOffsets(spec, (hash3(this.tick, p.id, 11) % 6283) / 1000)[0];
       const right = vec3(Math.sin(p.yaw), -Math.cos(p.yaw), 0);
       const up = cross(right, dir);

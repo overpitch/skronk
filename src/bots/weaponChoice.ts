@@ -10,7 +10,6 @@ const SUITS: Record<WeaponId, (d: number) => number> = {
   fists: (d) => (d < 90 ? 0.3 : 0.02),
   machinegun: (d) => (d < 1200 ? 0.5 : 0.35),
   shotgun: (d) => (d < 250 ? 1.25 : d < 450 ? 0.75 : 0.15),
-  nailgun: (d) => (d < 700 ? 0.7 : 0.35),
   // Bots don't worry about the spin-up: close to middle range it shreds.
   chaingun: (d) => (d < 600 ? 0.85 : d < 1100 ? 0.6 : 0.3),
   // Lobbed: good at middle range, round corners; up close it lands at your own feet.
@@ -29,7 +28,6 @@ export const FIGHT_RANGE: Record<WeaponId, { near: number; far: number }> = {
   fists: { near: 0, far: 40 },
   machinegun: { near: 180, far: 650 },
   shotgun: { near: 80, far: 280 },
-  nailgun: { near: 150, far: 550 },
   chaingun: { near: 150, far: 500 },
   grenadelauncher: { near: 220, far: 600 },
   rocketlauncher: { near: 250, far: 750 },
@@ -76,7 +74,6 @@ export function hasGunAmmo(me: Pick<Armed, "weapons" | "ammo">): boolean {
 export const WEAPON_WANT: Record<string, number> = {
   machinegun: 0.2,
   shotgun: 1.2,
-  nailgun: 1.0,
   chaingun: 1.3,
   laser: 1.2,
   ricochet: 0.9,

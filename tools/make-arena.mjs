@@ -66,7 +66,6 @@ writeMap("arena", {
     { classname: "pickup_shotgun", origin: "0 400 17" },
     { classname: "pickup_shotgun", origin: "0 -400 17" },
     { classname: "pickup_grenadelauncher", origin: "-680 300 17" },
-    { classname: "pickup_nailgun", origin: "680 300 17" },
     { classname: "pickup_chaingun", origin: "-200 0 17" },
     { classname: "pickup_laser", origin: "200 0 17" },
     { classname: "pickup_ricochet", origin: "680 -300 17" },
