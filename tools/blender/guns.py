@@ -188,6 +188,20 @@ class Gun:
         k = max(r, r1)
         return self._add(cyl_mesh(seg, r / k, r1 / k), m, ((x0 + x1) / 2, y, z), rot, (x1 - x0, k, k), spin)
 
+    def lathe(self, points, m, y=0.0, z=0.0, seg=28):
+        """One smooth turned shape round the X axis, from (x, r) points back to front."""
+        v = [(x, math.cos(2 * math.pi * i / seg) * r, math.sin(2 * math.pi * i / seg) * r) for x, r in points for i in range(seg)]
+        f = []
+        for k in range(len(points) - 1):
+            for i in range(seg):
+                j = (i + 1) % seg
+                f.append((k * seg + i, k * seg + j, (k + 1) * seg + j, (k + 1) * seg + i))
+        f.append(tuple(reversed(range(seg))))
+        f.append(tuple((len(points) - 1) * seg + i for i in range(seg)))
+        me = bpy.data.meshes.new("l")
+        me.from_pydata(v, [], f)
+        return self._add(me, m, (0, y, z), (0, 0, 0), (1, 1, 1), False)
+
     def disc(self, x, y, z, r, thick, m, axis="Z", seg=32):
         """A flat cylinder whose axis is `axis`."""
         rot = {"X": (0, 0, 0), "Y": (0, 0, math.pi / 2), "Z": (0, -math.pi / 2, 0)}[axis]
@@ -597,26 +611,57 @@ def grenadelauncher():
 
 
 def rocketlauncher():
+    """A shoulder-fired tube with a fat warhead sticking out of the front: vented heat guard, boxy sight on the
+    left, raked front grip; the rear (blast cone, shoulder rest) is a part your own view leaves out."""
     g = Gun("rocketlauncher")
-    g.cyl(-14, 22, 1.8, CRIMSON, z=3.6, seg=28)  # tube
-    g.cyl(22, 24.5, 1.8, GUNMETAL, z=3.6, r1=2.25, seg=28)  # flared front
-    g.cyl(-16.5, -14, 2.2, GUNMETAL, z=3.6, r1=1.8, seg=28)  # venturi
-    g.cyl(-16.6, -16.3, 1.9, BORE, z=3.6)
-    g.muzzle(24.5, 3.6, 1.9)
-    g.cyl(21.0, 23.6, 1.0, CRIMSON, z=3.6, r1=0.2, seg=16)  # the rocket's nose in the bore
-    for x in (-10, 2, 15):
-        g.cyl(x, x + 1.2, 1.95, GUNMETAL, z=3.6)  # bands
-    g.box(-6, 6, 0.4, 2.4, 4.6, POLY, y=-1.85)  # side panel (right)
-    g.box(-3, 3, 0.45, 3.0, 3.3, G_ORANGE, y=-1.9)
-    g.box(4, 10, 1.4, 5.2, 6.8, GUNMETAL, y=1.0)  # sight on the left
-    g.cyl(9.9, 10.1, 0.55, G_ORANGE, y=1.0, z=6.0, seg=12)
-    g.box(-1.4, 1.4, 2.0, 0.6, 1.9, GUNMETAL)  # grip mount
-    g.box(7.2, 9.2, 2.0, 0.6, 1.9, GUNMETAL)
-    g.box(7.4, 9.0, 1.4, -3.2, 0.8, POLY, rot=(0, 0.15, 0))  # front grip
-    g.pistol_grip(0)
-    g.box(-12, -7, 1.4, 0.8, 1.9, RUBBER)  # shoulder rest
-    g.mark("support", 8.2, 0, -1.0)
-    g.finish()
+    zb = 4.2
+    # Front tube, muzzle collar, bands.
+    g.cyl(-5.0, 18.0, 1.7, GUNMETAL, z=zb, seg=28)
+    g.cyl(16.6, 18.8, 2.1, GUNMETAL, z=zb, seg=28)
+    g.cyl(18.7, 18.85, 1.75, BORE, z=zb, seg=24)
+    g.ring(15.2, 1.75, 0.14, STEEL, z=zb)
+    # Heat guard: an eight-sided shell with vents on top and both sides, a lit line each side.
+    g.cyl(-3.4, 12.6, 2.2, POLY, z=zb, seg=8, rot=(math.pi / 8, 0, 0))
+    for x in (-3.6, 12.0):
+        g.cyl(x, x + 0.9, 2.3, GUNMETAL, z=zb, seg=8, rot=(math.pi / 8, 0, 0))
+    for k in range(5):
+        x = 5.0 + k * 1.35
+        g.box(x, x + 0.8, 1.0, zb + 1.95, zb + 2.08, BORE)
+        for s in (1, -1):
+            g.box(x, x + 0.8, 0.12, zb - 0.45, zb + 0.45, BORE, y=s * 2.02)
+    for s in (1, -1):
+        g.box(-2.0, 3.6, 0.08, zb - 0.1, zb + 0.1, G_ORANGE, y=s * 2.06)
+    # The loaded rocket: neck, shoulder, crimson body with an orange band, ogive nose, steel fuse.
+    g.cyl(18.8, 20.4, 0.95, STEEL, z=zb, seg=20)
+    nose = [(24.4 + 5.2 * t / 8, 2.25 - 1.8 * (t / 8) ** 1.8) for t in range(1, 9)]
+    g.lathe([(20.4, 1.0), (21.0, 1.55), (21.6, 2.0), (22.2, 2.25), (24.4, 2.25)] + nose, CRIMSON, z=zb)
+    g.ring(23.2, 2.25, 0.1, G_ORANGE, z=zb, seg=32)
+    g.cyl(29.6, 30.5, 0.4, STEEL, z=zb, r1=0.25, seg=14)
+    # Firing unit under the tube, pistol grip, raked front grip.
+    g.profile([(-3.2, 1.4, 0.3), (9.6, 1.4, 0.4), (10.4, 2.5, 0.3), (-3.8, 2.7, 0.3)], 1.9, GUNMETAL)
+    g.rifle_grip(0)
+    g.profile([(7.0, 1.6), (9.2, 1.6), (10.0, -2.9), (8.2, -3.0)], 1.3, POLY, radius=0.5)
+    # Sight on the left: bracket, hooded body, dark front lens, lit eyepiece.
+    g.box(3.0, 5.6, 1.4, zb + 0.9, zb + 1.7, GUNMETAL, y=2.4)
+    g.profile([(1.2, 5.2, 0.3), (7.6, 5.2, 0.3), (8.6, 5.6, 0.2), (8.6, 7.8, 0.3), (2.0, 7.8, 0.6), (1.2, 7.0, 0.4)], 1.7, GUNMETAL, y=3.0)
+    g.box(8.5, 8.68, 1.2, 5.9, 7.4, BORE, y=3.0)
+    g.box(1.1, 1.24, 0.9, 5.7, 6.6, G_ORANGE, y=3.0)
+    # Breech collar: where the tube ends in your own view.
+    g.cyl(-5.8, -4.2, 2.05, GUNMETAL, z=zb, seg=28)
+    g.cyl(-5.86, -5.7, 1.5, BORE, z=zb, seg=24)
+    # The rear: tube, hazard band, flared blast cone, curved shoulder rest.
+    for part in (
+        g.cyl(-15.0, -5.6, 1.7, GUNMETAL, z=zb, seg=28),
+        g.cyl(-14.2, -12.8, 1.78, HAZARD, z=zb, seg=28),
+        g.cyl(-15.6, -14.6, 1.95, GUNMETAL, z=zb, seg=28),
+        g.cyl(-18.6, -15.6, 2.7, GUNMETAL, z=zb, r1=1.75, seg=28),
+        g.cyl(-18.66, -18.5, 2.35, BORE, z=zb, seg=28),
+        g.profile([(-12.4, 2.9, 0.3), (-12.8, 0.6, 0.7), (-11.4, 0.5, 0.6), (-9.4, 1.6, 1.4), (-7.2, 1.4, 0.6), (-6.6, 2.9, 0.3)], 2.0, RUBBER),
+    ):
+        g.to_stock(part)
+    g.mark("support", 8.6, 0, -0.8)
+    g.mark("muzzle", 30.5, 0, zb)
+    g.finish(0.1)
 
 
 def laser():
@@ -745,7 +790,7 @@ if preview:
         shift = (min(xs) + max(xs)) / 2 - 6
         for name, kind, loc, rot in views:
             cam.data.type = kind
-            cam.data.lens = 50
+            cam.data.lens = 50 * min(1, 34 / (max(xs) - min(xs)))  # long guns: wider, so they fit
             cam.location = (loc[0] + shift, loc[1], loc[2])
             cam.rotation_euler = tuple(math.radians(a) for a in rot)
             sc.render.filepath = os.path.join(preview, f"{r.name}-{name}.png" if only else r.name + ".png")
