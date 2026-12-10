@@ -925,7 +925,11 @@ for build in (machinegun, shotgun, chaingun, grenadelauncher, rocketlauncher, la
 
 bpy.ops.export_scene.gltf(
     filepath=out, export_format="GLB", export_apply=True, export_yup=True,
-    export_cameras=False, export_lights=False, export_animations=False)
+    export_cameras=False, export_lights=False, export_animations=False,
+    # Draco squeezes the geometry to a fraction of its size (gunModels.ts unpacks it). Positions
+    # stay within a few thousandths of a unit; normals get extra bits so highlights stay smooth.
+    export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
+    export_draco_position_quantization=14, export_draco_normal_quantization=12)
 tris = sum(len(o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.loop_triangles) for o in bpy.data.objects if o.type == "MESH")
 print("GUNS", out, "triangles", tris)
 
