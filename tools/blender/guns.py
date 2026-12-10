@@ -42,8 +42,8 @@ SHELL = mat("shellred", (0.32, 0.02, 0.015), 0.0, 0.45)
 BRONZE = mat("bronze", (0.18, 0.09, 0.035), 0.9, 0.35)
 OLIVE = mat("olive", (0.07, 0.085, 0.04), 0.2, 0.55)
 CRIMSON = mat("crimson", (0.16, 0.018, 0.012), 0.5, 0.45)
-CERAMIC = mat("ceramic", (0.62, 0.64, 0.68), 0.0, 0.3)
-NAVY = mat("navy", (0.03, 0.045, 0.07), 0.8, 0.35)
+CERAMIC = mat("ceramic", (0.2, 0.205, 0.21), 0.0, 0.35)
+NAVY = mat("navy", (0.014, 0.022, 0.038), 0.8, 0.36)
 TEAL = mat("teal", (0.02, 0.09, 0.09), 0.8, 0.32)
 WALNUT = mat("walnut", (0.08, 0.03, 0.011), 0.0, 0.38)
 BLUED = mat("blued", (0.025, 0.03, 0.045), 0.9, 0.25)
@@ -53,6 +53,7 @@ G_ORANGE = mat("glow_orange", (0, 0, 0), emit=(1.0, 0.45, 0.15))
 G_YELLOW = mat("glow_yellow", (0, 0, 0), emit=(1.0, 0.85, 0.3))
 G_LIME = mat("glow_lime", (0, 0, 0), emit=(0.6, 1.0, 0.3))
 G_RED = mat("glow_red", (0, 0, 0), emit=(1.0, 0.035, 0.025))
+G_ARC = mat("glow_arc", (0, 0, 0), emit=(0.04, 0.42, 0.85))
 G_TEAL = mat("glow_teal", (0, 0, 0), emit=(0.35, 1.0, 0.95))
 G_AMBER = mat("glow_amber", (0, 0, 0), emit=(1.0, 0.6, 0.15))
 
@@ -769,32 +770,78 @@ def laser():
 
 
 def railgun():
+    """A long sniper's weapon: two heavy copper-lined rails, one above the other, with the charge lit between them, held
+    by yokes that shrink towards the muzzle; capacitors standing in rows on both sides of the receiver, copper
+    leads to the rails, ceramic insulator, big scope, folded bipod. The stock is left out of your own view."""
     g = Gun("railgun")
-    g.box(-12, 11, 2.4, 0.5, 4.6, NAVY)
-    g.box(-10, 9, 2.46, 1.0, 2.4, POLY)
+    zb = 3.5
+    # Receiver: a long slab with a sloped back, polymer flanks under the capacitors.
+    g.profile([(-6.6, 1.3, 0.5), (-5.4, 0.6, 0.4), (8.0, 0.6, 0.4), (8.0, 4.9, 0.3), (-4.8, 4.9, 0.6), (-6.6, 3.8, 0.5)], 2.6, NAVY)
+    g.box(-5.2, 5.6, 4.2, 1.0, 1.9, GUNMETAL)  # the shelf they stand on
+    # Capacitors: upright cans, steel shoulders, lit tops, strapped along each side.
+    up = (0, math.pi / 2, 0)
     for s in (1, -1):
-        g.box(11, 35, 0.55, 2.0, 3.7, STEEL, y=s * 0.7)  # rails
-        g.box(-6, 8, 0.8, 1.0, 3.6, GUNMETAL, y=s * 1.55)  # capacitor banks
-        g.box(-5.5, 7.5, 0.06, 2.6, 2.85, G_CYAN, y=s * 1.96)
-    g.box(11, 34.6, 0.5, 2.6, 3.1, G_CYAN)  # charge between the rails
-    for i in range(5):
-        g.ring(13.5 + i * 4.6, 1.45, 0.22, G_CYAN, z=2.85)  # coils
-        g.box(13.2 + i * 4.6, 13.8 + i * 4.6, 2.8, 1.2, 4.5, NAVY)
-    g.box(32.5, 35, 2.0, 1.4, 4.3, GUNMETAL)  # end cap
-    g.mark("muzzle", 35, 0, 2.85)
-    g.box(0, 2, 0.8, 4.6, 5.4, GUNMETAL)
-    g.box(6, 8, 0.8, 4.6, 5.4, GUNMETAL)
-    g.cyl(-2, 10, 0.85, GUNMETAL, z=6.2)  # scope
-    g.cyl(9.8, 10.05, 0.7, G_CYAN, z=6.2, seg=16)
-    g.cyl(-2.6, -2, 1.0, RUBBER, z=6.2)
-    g.pistol_grip(0)
-    g.box(-19, -12, 1.8, 0.0, 4.4, NAVY)  # stock
-    g.box(-18, -13, 1.86, 1.0, 3.0, BORE)
-    g.box(-19.8, -18.8, 2.0, -1.2, 4.8, RUBBER)
-    g.box(-16, -12.5, 1.2, 4.4, 5.4, POLY)  # cheek rest
-    g.mark("support", 9.5, 0, 0.4)
-    g.box(8, 11, 2.0, -0.2, 0.5, POLY)
-    g.finish()
+        for k in range(5):
+            x = -4.2 + k * 2.15
+            g.cyl(x - 1.5, x + 1.5, 0.92, GUNMETAL, y=s * 2.0, z=3.3, seg=20, rot=up)
+            g.cyl(x - 0.15, x + 0.15, 0.7, STEEL, y=s * 2.0, z=4.9, seg=20, rot=up)
+            g.cyl(x - 0.1, x + 0.1, 0.45, G_ARC, y=s * 2.0, z=5.05, seg=16, rot=up)
+        g.box(-5.3, 5.5, 0.3, 2.9, 3.5, NAVY, y=s * 2.85)
+    # Ceramic insulator between the receiver and the rails.
+    rib = []
+    for k in range(4):
+        rib += [(7.8 + k * 0.6, 1.75), (8.05 + k * 0.6, 2.1), (8.25 + k * 0.6, 2.1), (8.4 + k * 0.6, 1.75)]
+    g.lathe(rib, CERAMIC, z=zb)
+    # The rails, one above the other, copper on their inner faces, noses cut back; the charge lit between them.
+    for s in (1, -1):
+        edge = lambda pts: [(x, zb + s * r) for x, r in pts]
+        g.profile(edge([(9.6, 0.75), (36.2, 0.75), (37.0, 0.95), (35.0, 1.95), (9.6, 2.1)]), 1.7, GUNMETAL, radius=0.12)
+        g.profile(edge([(10.0, 0.55), (36.0, 0.55), (36.0, 0.85), (10.0, 0.85)]), 1.3, BRONZE, radius=0.05)
+        g.hose([(4.4, s * 2.0, 5.0), (5.8, s * 1.9, 5.7), (8.4, s * 1.5, 5.8), (11.2, s * 0.6, 5.3)], 0.3, BRONZE)
+    g.box(10.0, 34.6, 0.5, zb - 0.2, zb + 0.2, G_ARC)
+    # Yokes round the rails, smaller towards the front: slanted cheeks, straps above and below.
+    for k in range(5):
+        x, h = 13.0 + k * 4.9, 2.6 - k * 0.1
+        for s in (1, -1):
+            g.profile([(x - 1.0, zb - h), (x + 0.5, zb - h), (x + 1.0, zb), (x + 0.5, zb + h), (x - 1.0, zb + h), (x - 0.2, zb)], 0.4, NAVY, y=s * 1.05, radius=0.1)
+        for z0, z1 in ((zb + h - 0.6, zb + h), (zb - h, zb - h + 0.6)):
+            g.box(x - 0.95, x + 0.45, 2.3, z0, z1, NAVY)
+    g.mark("muzzle", 37.0, 0, zb)
+    # Handguard, slug magazine, folded bipod.
+    g.profile([(7.6, 0.6, 0.3), (17.6, 0.6, 0.6), (18.6, 1.7, 0.3), (7.6, 1.7, 0.2)], 2.2, POLY)
+    for k in range(5):
+        g.box(10.6 + k * 1.2, 11.2 + k * 1.2, 2.28, 0.8, 1.3, RUBBER)
+    g.profile([(4.6, 1.0), (7.2, 1.0), (7.5, -2.0), (4.9, -2.2)], 1.5, GUNMETAL, radius=0.3)
+    g.box(4.75, 7.75, 1.7, -2.6, -1.9, RUBBER)
+    g.box(18.6, 20.2, 1.6, 0.7, 1.6, GUNMETAL)
+    for s in (1, -1):
+        g.cyl(19.4, 29.6, 0.26, GUNMETAL, y=s * 0.75, z=0.75, seg=10)
+        g.cyl(29.4, 30.6, 0.4, RUBBER, y=s * 0.75, z=0.75, seg=12)
+    # Scope: turned body, dark eyepiece, lit front lens, turrets, two mounts.
+    zs = 7.1
+    g.lathe([(-3.2, 0.95), (-2.6, 1.05), (-1.4, 1.05), (-0.6, 0.72), (5.6, 0.72), (7.0, 1.2), (9.6, 1.25), (9.8, 1.15)], GUNMETAL, z=zs)
+    g.cyl(-3.3, -3.12, 0.78, BORE, z=zs, seg=24)
+    g.cyl(9.7, 9.86, 1.0, G_ARC, z=zs, seg=24)
+    g.cyl(2.0, 3.0, 0.5, STEEL, z=zs + 0.9, seg=14, rot=up)
+    g.cyl(2.0, 3.0, 0.5, STEEL, y=-0.9, z=zs, seg=14, rot=(0, 0, math.pi / 2))
+    for x in (0.2, 4.2):
+        g.box(x, x + 0.8, 1.0, 4.8, 6.6, GUNMETAL)
+        g.cyl(x, x + 0.8, 0.9, GUNMETAL, z=zs, seg=20)
+    # Back plate: where the gun ends in your own view.
+    g.box(-7.0, -6.2, 2.1, 1.5, 3.7, GUNMETAL)
+    for k in range(3):
+        g.box(-7.06, -6.9, 1.4, 1.85 + k * 0.6, 2.1 + k * 0.6, G_ARC if k == 1 else BORE)
+    g.rifle_grip(0)
+    # Stock: a deep solid butt with a raised cheek rest and a cut-out behind the grip.
+    for part in (
+        g.profile([(-6.4, 3.8, 0.2), (-18.6, 4.4, 0.4), (-18.6, 2.6, 0.3), (-6.4, 1.6, 0.2)], 1.7, NAVY),
+        g.profile([(-11.6, 2.9, 0.3), (-18.6, 2.9, 0.3), (-18.6, -2.0, 0.5), (-15.2, -1.6, 0.8), (-13.4, 0.8, 1.0)], 1.7, NAVY),
+        g.profile([(-9.0, 4.0), (-16.6, 4.3), (-16.2, 5.5), (-9.8, 5.2)], 1.3, POLY, radius=0.4),
+        g.profile([(-18.4, 4.7), (-19.8, 4.7), (-20.0, -2.3), (-18.6, -2.3)], 1.9, RUBBER, radius=0.35),
+    ):
+        g.to_stock(part)
+    g.mark("support", 13.0, 0, 0.5)
+    g.finish(0.08)
 
 
 def ricochet():
