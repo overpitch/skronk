@@ -33,12 +33,19 @@ export interface RigDef {
   walkSpeed: number;
   runSpeed: number;
   sprintSpeed: number;
+  /**
+   * Skin and cloth: how much duller than its file says (1: as is). Mixamo's files call
+   * everything half metal, which makes arms look chromed and white cloth glare, so the
+   * metal comes off too. Left out for the robots, which keep theirs.
+   */
+  matte?: number;
 }
 
 /** A Mixamo character converted by tools/blender/character.py. */
-const mixamo = (file: string, height = 54): RigDef => ({
+const mixamo = (file: string, matte?: number, height = 54): RigDef => ({
   file,
   height,
+  matte,
   bones: {
     spine: "Spine1",
     head: "Head",
@@ -53,16 +60,16 @@ const mixamo = (file: string, height = 54): RigDef => ({
 
 /** Every character by id (src/characters.ts lists who can pick which). */
 export const RIGS: Record<string, RigDef> = {
-  spectre: mixamo("spectre.glb"),
-  trooper: mixamo("trooper.glb"),
-  hazmat: mixamo("hazmat.glb"),
-  sweater: mixamo("sweater.glb"),
-  jacket: mixamo("jacket.glb"),
-  tshirt: mixamo("tshirt.glb"),
+  spectre: mixamo("spectre.glb", 1),
+  trooper: mixamo("trooper.glb", 1.4),
+  hazmat: mixamo("hazmat.glb", 1.4),
+  sweater: mixamo("sweater.glb", 2),
+  jacket: mixamo("jacket.glb", 1.4),
+  tshirt: mixamo("tshirt.glb", 1.8),
   xbot: mixamo("xbot.glb"),
   ybot: mixamo("ybot.glb"),
   // Horde's shamblers.
-  zombie: mixamo("zombie.glb", 58),
+  zombie: mixamo("zombie.glb", 1.4, 58),
 };
 
 /** A loaded model, ready to copy per player. */
@@ -77,6 +84,17 @@ export interface RigAsset {
 export async function loadRig(def: RigDef, assetsRoot: string, light = false): Promise<RigAsset> {
   const file = light ? def.file.replace(/\.glb$/, ".light.glb") : def.file;
   const gltf = await loadGltf(`${assetsRoot}/models/${file}`);
+  if (def.matte !== undefined) {
+    const mats = new Set<THREE.MeshStandardMaterial>();
+    gltf.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) mats.add(mesh.material as THREE.MeshStandardMaterial);
+    });
+    for (const m of mats) {
+      m.metalness = 0;
+      m.roughness *= def.matte; // past 1 is fine: it scales the roughness map, and the shader caps the result
+    }
+  }
   // glTF is Y-up facing +Z; the game is Z-up facing +X.
   const turned = new THREE.Group();
   // glTF x, y (up), z (forward) become the game's y (left), z (up), x (forward).
