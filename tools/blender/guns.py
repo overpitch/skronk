@@ -45,7 +45,8 @@ CRIMSON = mat("crimson", (0.16, 0.018, 0.012), 0.5, 0.45)
 CERAMIC = mat("ceramic", (0.2, 0.205, 0.21), 0.0, 0.35)
 NAVY = mat("navy", (0.014, 0.022, 0.038), 0.8, 0.36)
 TEAL = mat("teal", (0.006, 0.032, 0.034), 0.8, 0.36)
-WALNUT = mat("walnut", (0.08, 0.03, 0.011), 0.0, 0.38)
+DARKWOOD = mat("darkwood", (0.04, 0.0145, 0.006), 0.0, 0.36)
+SHELLRED = mat("shelldeep", (0.2, 0.011, 0.009), 0.0, 0.45)
 BLUED = mat("blued", (0.025, 0.03, 0.045), 0.9, 0.25)
 HAZARD = mat("hazard", (0.55, 0.38, 0.02), 0.1, 0.5)
 G_CYAN = mat("glow_cyan", (0, 0, 0), emit=(0.3, 0.85, 1.0))
@@ -422,34 +423,65 @@ def machinegun():
 
 
 def shotgun():
-    """A side-by-side double: blued barrels with a rib, box-lock action, top lever, double triggers,
-    dark walnut semi-pistol-grip stock dropping to the heel, slim forend, a glowing front bead."""
+    """A brute of a side-by-side: two fat short barrels under a vented rib, a slab of an action with
+    twin hammers, a ribbed walnut forend, spare shells on its left side, a pistol grip and heavy stock."""
     g = Gun("shotgun")
-    # Barrels side by side, the rib on top and the fill underneath, two muzzles.
+    Z = 3.2
+    # Barrels: heavy at the chambers, thick-walled at the muzzles.
     for s in (1, -1):
-        g.cyl(5.8, 26, 0.44, BLUED, y=s * 0.44, z=3.0, seg=20)
-        g.muzzle(26, 3.0, 0.34, y=s * 0.44, mark=False)
-        g.cyl(5.5, 6.3, 0.55, GUNMETAL, y=s * 0.42, z=3.0, seg=16)  # the fences at the breech
-    g.mark("muzzle", 26, 0, 3.0)
-    g.box(6.3, 25.9, 0.34, 3.3, 3.52, BLUED)
-    g.box(6.3, 25.9, 0.5, 2.55, 2.85, BLUED)
-    g.cyl(25.4, 25.6, 0.09, G_ORANGE, z=3.62, seg=10, rot=(0, math.pi / 2, 0))  # bead
-    # Action, top lever, double triggers in a rounded guard.
-    g.profile([(-1.2, 3.4, 0.4), (5.8, 3.5, 0.2), (5.8, 1.7, 0.3), (5.0, 1.25, 0.7), (1.0, 1.0, 0.9), (-0.7, 1.7, 1.0)], 1.7, GUNMETAL)
-    g.profile([(-1.8, 3.3, 0.3), (0.8, 3.45, 0.15), (0.8, 3.72, 0.15), (-1.5, 3.68, 0.3)], 0.5, GUNMETAL, y=-0.3)
-    g.profile([(0.5, 1.1, 0), (0.6, -0.3, 0.6), (3.4, -0.4, 0.6), (3.9, 1.1, 0), (3.6, 1.1, 0), (3.2, -0.15, 0.4),
-               (0.85, -0.07, 0.4), (0.78, 1.1, 0)], 0.45, GUNMETAL)
-    for x in (1.55, 2.35):
-        g.profile([(x, 1.1), (x + 0.3, 1.1), (x + 0.22, 0.45), (x + 0.4, 0.15), (x + 0.15, 0.1), (x - 0.05, 0.6)], 0.22, STEEL, radius=0.1)
-    # Stock: semi-pistol grip, comb dropping to the heel, a plain wooden butt.
-    g.profile([(-1.2, 3.35, 0.4), (-14.6, 1.4, 0.5), (-15.0, -3.4, 0.5), (-4.4, -0.1, 1.5), (-3.0, 0.15, 0.8),
-               (-1.6, 0.75, 0.7), (-0.4, 1.4, 0.4), (-0.9, 2.3, 0.6)], 1.5, WALNUT)
-    # Slim forend under the barrels, with its iron.
-    g.profile([(7.5, 2.75, 0.2), (17.0, 2.65, 0.2), (17.4, 2.35, 0.4), (16.5, 1.85, 0.7), (8.0, 1.9, 0.4), (7.3, 2.35, 0.3)], 1.45, WALNUT)
-    g.profile([(6.3, 2.75), (7.6, 2.75), (7.6, 1.95), (6.3, 2.1)], 1.2, GUNMETAL, radius=0.2)
-    g.mark("grip", -2.4, 0, 1.3)
-    g.mark("support", 12, 0, 1.9)
-    g.finish(0.08)
+        g.lathe([(5.8, 1.72), (9.0, 1.7), (11.0, 1.5), (20.6, 1.46), (20.7, 1.72), (22.9, 1.72), (23.1, 1.6), (23.1, 1.16), (21.5, 1.14)], BLUED, y=s * 1.52, z=Z, seg=32)
+        g.cyl(21.4, 21.7, 1.15, BORE, y=s * 1.52, z=Z, seg=28)
+    g.mark("muzzle", 23.1, 0, Z)
+    g.box(6.0, 22.6, 0.8, Z - 0.7, Z + 0.7, BLUED)  # the fill between them
+    # Vented rib on posts, with a lit bead.
+    g.box(6.2, 22.4, 1.1, Z + 1.6, Z + 1.95, GUNMETAL)
+    for k in range(7):
+        g.box(7.0 + k * 2.4, 7.9 + k * 2.4, 0.85, Z + 0.6, Z + 1.65, GUNMETAL)
+    g.disc(21.8, 0, Z + 2.1, 0.26, 0.4, G_ORANGE, seg=14)
+    # A steel band round both barrels.
+    g.profile([(18.3, Z - 1.5, 0.2), (19.3, Z - 1.5, 0.2), (19.3, Z + 1.1, 0.3), (18.3, Z + 1.1, 0.3)], 6.4, GUNMETAL)
+    # The action: a slab of steel with side plates, screws, and a rounded back.
+    g.profile([(-2.6, 4.1, 0.9), (-1.4, 4.75, 0.6), (6.6, 4.75, 0.3), (6.6, 1.3, 0.4), (5.4, 0.6, 0.8), (-1.6, 0.6, 0.6), (-2.7, 1.6, 0.8)], 5.0, GUNMETAL)
+    g.profile([(-1.5, 3.9, 0.8), (5.7, 4.2, 0.5), (5.7, 1.9, 0.6), (4.4, 1.2, 0.8), (-0.9, 1.2, 0.8)], 5.3, STEEL)
+    for x, z in ((-0.6, 2.2), (4.9, 3.5)):
+        g.cyl(-2.75, 2.75, 0.28, GUNMETAL, seg=12, rot=(0, 0, math.pi / 2)).location = (x, 0, z)
+    # A steel strap down the middle of the back, the part you see, running into the grip.
+    g.profile([(-2.3, 4.75, 0.2), (-2.75, 4.2, 0.7), (-2.98, 3.3, 0.4), (-2.98, 1.5, 0.5), (-2.6, 0.5, 0.4), (-2.2, 0.5, 0), (-2.2, 4.4, 0)], 1.5, STEEL)
+    g.cyl(-3.06, -2.9, 0.3, GUNMETAL, z=2.1, seg=12)
+    # Twin hammers, cocked, and the lever that breaks it open.
+    for s in (1, -1):
+        g.profile([(-0.2, 4.4, 0.2), (-0.1, 5.5, 0.4), (-1.5, 6.3, 0.2), (-2.4, 6.3, 0.25), (-2.2, 5.85, 0.2), (-1.5, 5.5, 0.5), (-1.5, 4.4, 0.2)], 0.75, STEEL, y=s * 1.45)
+        g.disc(0.75, s * 1.45, 4.8, 0.5, 0.5, GUNMETAL, seg=16)  # firing-pin housings
+    g.profile([(-2.2, 4.6, 0.2), (2.4, 4.7, 0.2), (2.4, 5.1, 0.2), (-2.0, 5.15, 0.3)], 0.8, GUNMETAL)
+    # Spare shells in a carrier on the left, the side you see.
+    g.box(-0.4, 6.1, 0.35, 0.6, 2.4, RUBBER, y=2.75)
+    for k in range(4):
+        x = 0.4 + k * 1.6
+        for z0, z1, r, m in ((-0.5, 2.5, 0.66, SHELLRED), (2.4, 3.15, 0.7, BRASS), (3.1, 3.25, 0.78, BRASS)):
+            g.disc(x, 3.4, (z0 + z1) / 2, r, z1 - z0, m, seg=18)
+    g.box(-0.4, 6.1, 1.55, 0.7, 1.4, RUBBER, y=3.35)
+    # Forend: a fat ribbed handful of walnut, with iron at both ends.
+    ribs = [(9.2, 2.0), (9.5, 2.45)]
+    for k in range(6):
+        x = 9.9 + k * 1.2
+        ribs += [(x, 2.45), (x + 0.15, 2.2), (x + 0.45, 2.2), (x + 0.6, 2.45)]
+    g.lathe(ribs + [(17.3, 2.4), (17.8, 1.9)], DARKWOOD, z=2.1, seg=36).scale = (1, 1.24, 0.78)
+    g.lathe([(6.6, 2.0), (6.8, 2.3), (9.0, 2.3), (9.2, 2.1)], GUNMETAL, z=2.1, seg=32).scale = (1, 1.24, 0.75)
+    # Pistol grip, double triggers in a big guard.
+    g.profile([(-2.3, 1.2, 0.2), (1.2, 1.2, 0.2), (0.8, -0.6, 0.6), (0.35, -1.6, 0.7), (0.5, -2.7, 0.6), (0.2, -4.4, 0.6), (-2.9, -4.7, 0.7), (-2.5, -2.0, 0.9), (-2.3, -0.2, 0.8)], 1.9, DARKWOOD)
+    g.profile([(-3.0, -4.3, 0.2), (0.3, -4.0, 0.2), (0.25, -4.7, 0.3), (-3.1, -5.0, 0.3)], 2.0, GUNMETAL)
+    g.profile([(0.9, 0.8, 0), (1.0, -1.2, 0.5), (4.6, -1.2, 0.8), (5.1, 0.8, 0), (4.75, 0.8, 0), (4.3, -0.9, 0.6), (1.3, -0.9, 0.3), (1.2, 0.8, 0)], 0.7, GUNMETAL)
+    for x in (2.1, 3.2):
+        g.profile([(x, 0.8), (x + 0.4, 0.8), (x + 0.3, 0.0), (x + 0.5, -0.55), (x + 0.2, -0.6), (x - 0.05, 0.0)], 0.32, STEEL, radius=0.1)
+    g.mark("grip", -0.9, 0, -1.6)
+    g.mark("support", 13.4, 0, 0.6)
+    # The stock: thick walnut with a rubber pad (left out of your own view).
+    for part in (
+        g.profile([(-2.2, 4.0, 0.4), (-5.0, 3.5, 1.5), (-14.2, 3.3, 0.5), (-14.5, -2.8, 0.5), (-6.0, 0.6, 2.0), (-2.2, 1.0, 0.4)], 2.3, DARKWOOD),
+        g.profile([(-14.1, 3.4, 0.2), (-15.2, 3.3, 0.5), (-15.5, -3.0, 0.5), (-14.4, -2.95, 0.2)], 2.4, RUBBER),
+    ):
+        g.to_stock(part)
+    g.finish(0.14)
 
 
 def nailgun():
