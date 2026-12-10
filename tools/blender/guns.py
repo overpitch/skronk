@@ -44,7 +44,7 @@ OLIVE = mat("olive", (0.07, 0.085, 0.04), 0.2, 0.55)
 CRIMSON = mat("crimson", (0.16, 0.018, 0.012), 0.5, 0.45)
 CERAMIC = mat("ceramic", (0.2, 0.205, 0.21), 0.0, 0.35)
 NAVY = mat("navy", (0.014, 0.022, 0.038), 0.8, 0.36)
-TEAL = mat("teal", (0.02, 0.09, 0.09), 0.8, 0.32)
+TEAL = mat("teal", (0.006, 0.032, 0.034), 0.8, 0.36)
 WALNUT = mat("walnut", (0.08, 0.03, 0.011), 0.0, 0.38)
 BLUED = mat("blued", (0.025, 0.03, 0.045), 0.9, 0.25)
 HAZARD = mat("hazard", (0.55, 0.38, 0.02), 0.1, 0.5)
@@ -54,7 +54,7 @@ G_YELLOW = mat("glow_yellow", (0, 0, 0), emit=(1.0, 0.85, 0.3))
 G_LIME = mat("glow_lime", (0, 0, 0), emit=(0.6, 1.0, 0.3))
 G_RED = mat("glow_red", (0, 0, 0), emit=(1.0, 0.035, 0.025))
 G_ARC = mat("glow_arc", (0, 0, 0), emit=(0.04, 0.42, 0.85))
-G_TEAL = mat("glow_teal", (0, 0, 0), emit=(0.35, 1.0, 0.95))
+G_TEAL = mat("glow_teal", (0, 0, 0), emit=(0.02, 0.62, 0.5))
 G_AMBER = mat("glow_amber", (0, 0, 0), emit=(1.0, 0.6, 0.15))
 
 
@@ -259,6 +259,24 @@ class Gun:
                 f.append((a, c, d, b2))
         me.from_pydata(v, [], f)
         return self._add(me, m, (x, y, z), (0, 0, 0), (1, 1, 1), spin)
+
+    def plate(self, points, thick, m, z, radius=0.15):
+        """A flat part drawn from above (x, y) and `thick` high, centred at height z."""
+        o = self.profile([(q[0], -q[1]) + tuple(q[2:]) for q in points], thick, m, radius=radius, rot=(math.pi / 2, 0, 0))
+        o.location = (0, 0, z)
+        return o
+
+    def blade(self, x, z, r, thick, teeth=14, turn=0.0):
+        """A saw disc lying flat: hooked steel teeth round a lit ring and a dark hub."""
+        pts = []
+        for k in range(teeth):
+            a = turn + 2 * math.pi * k / teeth
+            for da, rr in ((0.0, r), (0.08, r * 0.86), (2 * math.pi / teeth * 0.6, r * 0.89)):
+                pts.append((x + math.cos(a + da) * rr, math.sin(a + da) * rr))
+        self.plate(pts, thick, STEEL, z, radius=0)
+        self.disc(x, 0, z, r * 0.66, thick + 0.1, G_TEAL)
+        self.disc(x, 0, z, r * 0.56, thick + 0.2, GUNMETAL)
+        self.disc(x, 0, z, r * 0.2, thick + 0.4, STEEL, seg=6)
 
     def mark(self, name, x, y, z):
         e = new_obj(f"{self.id}_{name}", None)
@@ -845,24 +863,61 @@ def railgun():
 
 
 def ricochet():
+    """A disc thrower: a saw disc loaded flat between two clawed arms, the spare discs stacked in an open cage under
+    the receiver, a drive spindle under the loaded one. The stock is left out of your own view."""
     g = Gun("ricochet")
-    g.box(-6, 9, 3.0, 0.5, 4.0, TEAL)
-    g.box(-5, 8, 3.06, 1.0, 2.2, POLY)
+    zb = 3.5
+    # Receiver: a low wedge, polymer flanks with a lit slash each side.
+    g.profile([(-6.2, 1.2, 0.5), (-5.0, 0.6, 0.4), (8.4, 0.6, 0.3), (9.6, 1.8, 0.4), (7.6, 4.1, 0.5), (-3.6, 4.3, 0.8), (-6.2, 3.4, 0.6)], 3.0, TEAL)
+    g.profile([(-4.2, 1.3), (6.8, 1.3), (6.0, 3.6), (-3.0, 3.6)], 3.14, POLY, radius=0.35)
     for s in (1, -1):
-        g.box(6, 16, 0.6, 2.6, 4.6, GUNMETAL, y=s * 1.9)  # cradle arms
-        g.box(13, 16, 0.66, 3.4, 3.7, G_TEAL, y=s * 1.9)
-        g.box(-4, 6, 0.06, 2.8, 3.05, G_TEAL, y=s * 1.53)
-    g.box(6, 15, 3.2, 2.4, 3.0, GUNMETAL)  # launch deck
-    g.disc(11.5, 0, 3.4, 3.0, 0.45, STEEL, axis="Z")  # the disc
-    g.disc(11.5, 0, 3.4, 1.0, 0.55, GUNMETAL, axis="Z")
-    g.ring(11.5, 3.0, 0.14, G_TEAL, z=3.4).rotation_euler = Euler((0, math.pi / 2, 0))
-    g.mark("muzzle", 15, 0, 3.4)
-    g.box(13.5, 15.5, 1.4, -2.6, 2.4, POLY, rot=(0, 0.12, 0))  # front grip
-    g.pistol_grip(0)
-    g.box(-12, -6, 1.6, 1.0, 3.6, POLY)
-    g.box(-12.8, -11.8, 1.8, -0.2, 4.2, RUBBER)
-    g.mark("support", 14.3, 0, -0.4)
-    g.finish()
+        for k in range(3):
+            g.profile([(3.4 + k * 0.9, 1.8), (3.8 + k * 0.9, 1.8), (4.4 + k * 0.9, 3.1), (4.0 + k * 0.9, 3.1)], 0.06, G_TEAL, y=s * 1.58, radius=0.03)
+    # The arms: plates spreading from the receiver round the disc and ending in claws, a steel guide inside each.
+    for s in (1, -1):
+        arm = lambda pts: [(q[0], s * q[1]) + tuple(q[2:]) for q in pts]
+        g.plate(arm([(5.6, 1.0), (7.6, 2.2, 0.5), (10.4, 4.3, 0.8), (18.6, 4.5, 0.8), (23.2, 2.7, 0.1), (19.2, 3.5, 0.6), (12.2, 3.35, 0.8), (9.0, 1.0)]), 0.9, GUNMETAL, zb)
+        g.plate(arm([(11.6, 3.5), (18.4, 3.6), (18.4, 3.3), (12.0, 3.2)]), 0.5, STEEL, zb, radius=0.05)
+        g.plate(arm([(10.8, 4.0), (18.4, 4.2), (20.4, 3.4), (20.4, 3.65), (18.5, 4.4), (10.7, 4.2)]), 0.14, G_TEAL, zb + 0.44, radius=0.05)
+        for x in (11.6, 17.4):
+            g.disc(x, s * 4.1, zb, 0.28, 1.15, STEEL, seg=6)  # bolts
+    # Drive: a tongue under the disc to its spindle, and the two wheels that fling it.
+    g.profile([(7.0, 0.8, 0.3), (15.6, 1.6, 0.5), (16.6, 2.4, 0.2), (7.0, 2.6, 0.2)], 1.8, GUNMETAL)
+    g.disc(14.8, 0, 3.1, 1.0, 1.6, STEEL)
+    for s in (1, -1):
+        g.disc(9.9, s * 1.9, zb + 0.5, 0.95, 1.3, RUBBER, seg=24)
+        g.disc(9.9, s * 1.9, zb + 0.5, 0.4, 1.6, STEEL, seg=6)
+    g.blade(14.8, zb + 0.75, 3.85, 0.3, teeth=16)
+    g.mark("muzzle", 20.0, 0, zb)
+    # The spare discs: a stack hung under the receiver, open between two plates.
+    xm = 7.0
+    g.disc(xm, 0, 0.5, 2.5, 0.5, GUNMETAL)
+    for k in range(4):
+        g.blade(xm, -0.1 - k * 0.55, 2.4, 0.2, turn=k * 0.16)
+    g.disc(xm, 0, -2.4, 2.5, 0.45, GUNMETAL)
+    g.disc(xm, 0, -2.65, 1.2, 0.2, STEEL, seg=6)
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2
+        g.cyl(xm - 1.45, xm + 1.45, 0.28, GUNMETAL, y=math.sin(a) * 2.45, z=-0.95, seg=10, rot=(0, math.pi / 2, 0)).location.x = xm + math.cos(a) * 2.45
+    # Slots along the receiver's top.
+    for k in range(4):
+        g.box(-1.8 + k * 1.5, -1.0 + k * 1.5, 1.5, 4.05, 4.32, BORE)
+    # Front grip, under the disc.
+    g.profile([(12.0, 1.6), (14.4, 1.7), (14.9, -3.0), (12.9, -3.2)], 1.3, POLY, radius=0.5)
+    for k in range(3):
+        g.box(12.8 + k * 0.1, 14.5 + k * 0.1, 1.36, -0.6 - k * 0.8, -0.35 - k * 0.8, RUBBER)
+    g.mark("support", 13.6, 0, -0.8)
+    g.rifle_grip(0)
+    # Back plate: where the gun ends in your own view.
+    g.box(-6.7, -5.8, 2.2, 1.4, 3.3, GUNMETAL)
+    g.box(-6.78, -6.6, 1.5, 2.2, 2.5, G_TEAL)
+    for part in (
+        g.profile([(-6.0, 3.4), (-13.6, 4.4), (-13.6, 3.2), (-6.0, 2.2)], 1.3, GUNMETAL, radius=0.2),
+        g.profile([(-6.0, 2.4), (-9.0, 2.6), (-13.6, -0.4), (-13.6, -1.7), (-6.0, 1.4)], 1.3, GUNMETAL, radius=0.2),
+        g.profile([(-13.2, 4.7), (-14.6, 4.7), (-14.8, -2.1), (-13.4, -2.1)], 1.8, RUBBER, radius=0.35),
+    ):
+        g.to_stock(part)
+    g.finish(0.06)
 
 
 for build in (machinegun, shotgun, chaingun, grenadelauncher, rocketlauncher, laser, railgun, ricochet):
