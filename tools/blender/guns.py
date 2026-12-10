@@ -1,4 +1,4 @@
-# Builds the game's guns from bevelled shapes and writes them to one glb.
+# Builds the game's guns, and the health, armor and ammo pickups, from bevelled shapes and writes them to one glb.
 # usage: blender -b -P guns.py -- out.glb [preview_dir]
 #   preview_dir: also renders each gun to <dir>/<id>.png for a look.
 # Frame (Blender): map units (1 = an inch), +X forward (muzzle), +Z up, +Y left.
@@ -920,7 +920,154 @@ def ricochet():
     g.finish(0.06)
 
 
-for build in (machinegun, shotgun, chaingun, grenadelauncher, rocketlauncher, laser, railgun, ricochet):
+# The other pickups (not guns): what they are should be plain from the outline alone.
+# Built round the origin; the game centres them.
+MEDWHITE = mat("medwhite", (0.55, 0.57, 0.58), 0.0, 0.42)
+VEST = mat("vest", (0.062, 0.07, 0.045), 0.0, 0.8)
+WEBBING = mat("webbing", (0.03, 0.034, 0.023), 0.0, 0.9)
+CAN = mat("can", (0.075, 0.095, 0.04), 0.3, 0.5)
+COPPER = mat("copper", (0.5, 0.17, 0.07), 1.0, 0.32)
+G_GREEN = mat("glow_green", (0, 0, 0), emit=(0.004, 0.4, 0.06))
+G_ROUND = mat("glow_round", (0, 0, 0), emit=(0.85, 0.3, 0.015))
+
+
+def facing(g, points, thick, m, x, radius=0.2):
+    """A part drawn from the front as (y, z) and `thick` deep, centred at x."""
+    o = g.profile(points, thick, m, radius=radius, rot=(0, 0, math.pi / 2))
+    o.location = (x, 0, 0)
+    return o
+
+
+def shell(g, at, depth, half, thick, m, nu=20, nv=10):
+    """A curved panel round an upright oval body: at(u, v), u and v 0..1, gives (angle from the front, z)."""
+    v, f = [], []
+    for inner in (0, 1):
+        for j in range(nv + 1):
+            for i in range(nu + 1):
+                a, z = at(i / nu, j / nv)
+                v.append((math.cos(a) * (depth - thick * inner), math.sin(a) * (half - thick * inner), z))
+    n = (nu + 1) * (nv + 1)
+    k = lambda i, j, s=0: s * n + j * (nu + 1) + i
+    for j in range(nv):
+        for i in range(nu):
+            f.append((k(i, j), k(i + 1, j), k(i + 1, j + 1), k(i, j + 1)))
+            f.append((k(i, j, 1), k(i, j + 1, 1), k(i + 1, j + 1, 1), k(i + 1, j, 1)))
+    for i in range(nu):
+        f.append((k(i, 0), k(i, 0, 1), k(i + 1, 0, 1), k(i + 1, 0)))
+        f.append((k(i, nv), k(i + 1, nv), k(i + 1, nv, 1), k(i, nv, 1)))
+    for j in range(nv):
+        f.append((k(0, j), k(0, j + 1), k(0, j + 1, 1), k(0, j, 1)))
+        f.append((k(nu, j), k(nu, j, 1), k(nu, j + 1, 1), k(nu, j + 1)))
+    me = bpy.data.meshes.new("s")
+    me.from_pydata(v, [], f)
+    return g._add(me, m, (0, 0, 0), (0, 0, 0), (1, 1, 1), False)
+
+
+def health():
+    """A trauma case: pale hard shell, dark bumpers, carry handle, a lit green cross on both faces."""
+    g = Gun("health")
+    g.profile([(-10, -7, 1.6), (10, -7, 1.6), (10, 6, 1.6), (-10, 6, 1.6)], 7.0, MEDWHITE, radius=1.6)
+    # The seam where it opens, and dark bumpers on the corners.
+    g.profile([(-10.2, -7.2, 1.7), (10.2, -7.2, 1.7), (10.2, 6.2, 1.7), (-10.2, 6.2, 1.7)], 0.7, GUNMETAL)
+    for sx in (-1, 1):
+        for z0, z1 in ((-7.4, -4.0), (3.0, 6.4)):
+            g.box(min(sx * 7.6, sx * 10.4), max(sx * 7.6, sx * 10.4), 7.5, z0, z1, POLY)
+    # Handle and latches on top.
+    g.profile([(-4.4, 5.8, 0), (-4.0, 9.4, 0.9), (4.0, 9.4, 0.9), (4.4, 5.8, 0), (3.2, 5.8, 0), (2.9, 8.2, 0.5), (-2.9, 8.2, 0.5), (-3.2, 5.8, 0)], 1.7, POLY)
+    for x in (-6.2, 6.2):
+        g.box(x - 0.9, x + 0.9, 2.6, 5.2, 6.6, STEEL)
+    for y in (-1, 1):
+        # A dark round plate with the cross standing on it.
+        g.disc(0, y * 3.55, -0.5, 5.3, 0.3, GUNMETAL, axis="Y", seg=40)
+        g.box(-1.35, 1.35, 0.5, -4.5, 3.5, G_GREEN, y=y * 3.8)
+        g.box(-4.0, 4.0, 0.5, -1.85, 0.85, G_GREEN, y=y * 3.8)
+    g.finish(0.16)
+
+
+def armor():
+    """The vest you put on: front and back panels, shoulder straps, plates, pouches, a lit shield."""
+    g = Gun("armor")
+    H = 15.0
+    def panel(back):
+        def at(u, v):
+            s = u * 2 - 1
+            # Wide round the ribs, cut in at the armholes, with a scooped neck.
+            wide = 1.02 if v < 0.55 else 1.02 - 0.42 * math.sin(min(1, (v - 0.55) / 0.3) * math.pi / 2)
+            neck = (2.2 if back else 4.2) * max(0.0, 1 - (s / 0.62) ** 2)
+            return (s * wide + (math.pi if back else 0), (H - neck) * v)
+        return at
+    shell(g, panel(False), 6.4, 10.4, 1.1, VEST, nu=28, nv=16)
+    shell(g, panel(True), 6.4, 10.4, 1.1, VEST, nu=28, nv=16)
+    for side in (1, -1):
+        mid = side * math.pi / 2
+        shell(g, lambda u, v: (mid + (u - 0.5) * 1.5, 1.6 + v * 5.6), 6.7, 10.7, 0.7, WEBBING, nu=14, nv=2)
+        shell(g, lambda u, v: (mid + (u - 0.5) * 0.5, 3.3 + v * 2.2), 7.0, 11.0, 0.5, GUNMETAL, nu=8, nv=1)  # buckle
+        # Straps over the shoulders.
+        g.profile([(-6.2, H - 2.4, 0), (-5.3, H + 1.6, 1.5), (-2.6, H + 3.1, 1.5), (2.6, H + 3.1, 1.5), (5.3, H + 1.6, 1.5), (6.2, H - 2.4, 0),
+                   (4.9, H - 2.4, 0), (4.1, H + 0.8, 1.2), (2.1, H + 1.9, 1.2), (-2.1, H + 1.9, 1.2), (-4.1, H + 0.8, 1.2), (-4.9, H - 2.4, 0)],
+                  2.7, VEST, y=side * 4.7)
+        g.box(4.6, 6.4, 3.1, H - 1.9, H - 0.7, GUNMETAL, y=side * 4.6)
+    for turn in (0, math.pi):
+        # Hard plates, standing proud, and rows of webbing under them.
+        shell(g, lambda u, v: (turn + (u - 0.5) * (1.25 - 0.35 * max(0, v - 0.7) / 0.3), 4.9 + v * 6.6), 7.4, 11.2, 1.3, GUNMETAL, nu=16, nv=8)
+        shell(g, lambda u, v: (turn + (u - 0.5) * 1.8, 0.5 + v * 0.8), 6.75, 10.75, 0.6, WEBBING, nu=20, nv=1)
+    for y in (-4.5, 0, 4.5):  # magazine pouches
+        x = 6.4 * math.sqrt(1 - (y / 10.4) ** 2)
+        g.box(x - 0.6, x + 1.8, 3.7, 0.4, 4.5, VEST, y=y, rot=(0, 0, y * 0.05))
+        g.box(x - 0.4, x + 2.1, 3.9, 3.4, 4.8, WEBBING, y=y, rot=(0, 0, y * 0.05))
+    shield = lambda k: [(-2.3 * k, 8.4 + 2.5 * k, 0.2), (0, 8.4 + 3.0 * k, 0.5), (2.3 * k, 8.4 + 2.5 * k, 0.2), (2.2 * k, 8.4 - 0.4 * k, 0.8), (0, 8.4 - 3.1 * k, 0.2), (-2.2 * k, 8.4 - 0.4 * k, 0.8)]
+    for side in (1, -1):
+        facing(g, shield(1.0), 0.5, G_ARC, side * 7.45)
+        facing(g, shield(0.68), 0.5, GUNMETAL, side * 7.6)
+        facing(g, shield(0.36), 0.5, G_ARC, side * 7.75)
+    g.finish(0.1)
+    g.root.location.z = -8.5  # drawn from its hem up; centred like the others
+
+
+def round_(g, x, y, z):
+    """One belted round lying along X: brass case, copper bullet."""
+    g.lathe([(x - 2.9, 0.42), (x - 2.6, 0.5), (x + 0.6, 0.5), (x + 1.1, 0.34), (x + 1.5, 0.34)], BRASS, y=y, z=z, seg=12)
+    g.lathe([(x + 1.45, 0.32), (x + 2.2, 0.27), (x + 2.7, 0.14), (x + 2.9, 0.02)], COPPER, y=y, z=z, seg=12)
+
+
+def ammo():
+    """A steel ammo can with its lid off: full of rounds, a belt hanging over the side, lit rounds on both faces."""
+    g = Gun("ammo")
+    L, W, T = 9.5, 4.6, 5.2  # half length, half width, top
+    for y in (-W, W):
+        g.box(-L, L, 0.5, -6.5, T, CAN, y=y)
+        g.box(-L + 1.2, L - 1.2, 0.5, -5.2, -4.5, CAN, y=y * 1.04)  # pressed ribs
+        g.box(-L + 1.2, L - 1.2, 0.5, 2.9, 3.5, CAN, y=y * 1.04)
+        g.box(-L - 0.2, L + 0.2, 0.9, T - 0.7, T + 0.1, GUNMETAL, y=y)  # rolled rim
+    for x in (-L, L):
+        g.box(x - 0.25, x + 0.25, 2 * W, -6.5, T, CAN)
+        g.box(x - 0.45, x + 0.45, 2 * W + 0.9, T - 0.7, T + 0.1, GUNMETAL)
+    g.box(-L, L, 2 * W, -6.9, -6.3, CAN)
+    g.box(-L + 0.2, L - 0.2, 2 * W - 0.4, 3.6, 4.0, BORE)  # dark under the top layer of rounds
+    # A handle folded against one end, a latch on the other.
+    g.profile([(-2.9, 1.8), (2.9, 1.8), (2.9, -2.4), (2.2, -2.4), (2.2, 1.1), (-2.2, 1.1), (-2.2, -2.4), (-2.9, -2.4)], 0.6, STEEL, rot=(0, 0, math.pi / 2)).location = (L + 0.6, 0, 0)
+    g.box(-L - 0.8, -L, 2.6, 0.6, 4.6, STEEL)
+    # The rounds: two rows filling the top, and a belt from one of them down the outside.
+    for cx in (-4.6, 4.4):
+        for i in range(7):
+            round_(g, cx, -3.6 + i * 1.2, 5.0 + 0.45 * math.sin(i * 1.9 + cx))
+    drape = [(1.2, 5.6), (2.4, 6.0), (3.6, 6.3), (4.8, 6.2), (5.6, 5.4), (5.75, 4.2), (5.7, 3.0), (5.75, 1.8), (5.7, 0.6), (5.8, -0.6), (5.95, -1.8), (6.2, -2.95)]
+    for y, z in drape:
+        round_(g, -4.4, y, z)
+    for (y0, z0), (y1, z1) in zip(drape, drape[1:]):  # links
+        for x in (-6.2, -4.6):
+            a = math.atan2(z1 - z0, y1 - y0)
+            o = g.box(x - 0.35, x + 0.35, 1.0, (z0 + z1) / 2 - 0.5, (z0 + z1) / 2 + 0.5, GUNMETAL, y=(y0 + y1) / 2, rot=(a, 0, 0))
+    # Lit rounds marking what's inside: on the belt's side they sit beside it.
+    for side, xs in ((1, (1.9, 4.3, 6.7)), (-1, (-2.4, 0, 2.4))):
+        mid = xs[1]
+        g.box(mid - 3.9, mid + 3.9, 0.3, -4.0, 2.4, GUNMETAL, y=side * (W + 0.3))
+        for x in xs:
+            g.profile([(x - 0.75, -3.3, 0), (x + 0.75, -3.3, 0), (x + 0.75, 0.2, 0.2), (x + 0.4, 1.3, 0.4), (x, 1.8, 0.3), (x - 0.4, 1.3, 0.4), (x - 0.75, 0.2, 0.2)], 0.35, G_ROUND, y=side * (W + 0.45))
+    g.finish(0.07)
+
+
+for build in (machinegun, shotgun, chaingun, grenadelauncher, rocketlauncher, laser, railgun, ricochet, health, armor, ammo):
     build()
 
 bpy.ops.export_scene.gltf(

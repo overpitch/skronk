@@ -3,6 +3,7 @@
  * weapon, shared by the gun in your hands, the guns other players hold and the weapon
  * pickups. Each comes in the game's frame (Z up, +X forward, map units), with its
  * origin at the right hand's grip and the support hand and muzzle measured from there.
+ * The same file holds the pickups that aren't guns (`ITEM_MODELS`: trauma case, vest, ammo can).
  *
  * Materials named `glow*` become unlit and are brightened for the glow pass. In Light
  * quality the rest become plain lit colour (Lambert) instead of metal and polymer.
@@ -27,15 +28,24 @@ export interface GunModel {
 
 export type GunSet = ReadonlyMap<WeaponId, GunModel>;
 
-let loading: Promise<GunSet> | null = null;
+/** Pickups that aren't guns, by pickup kind. */
+export const ITEM_MODELS: readonly string[] = ["health", "armor", "ammo"];
 
-/** Loads the guns once; every caller gets the same set. */
-export function loadGuns(assetsRoot: string, rich: boolean, glowBoost: number): Promise<GunSet> {
+/** Everything in the file: the guns, and the other pickups' models (clone before use). */
+interface Models {
+  guns: GunSet;
+  items: ReadonlyMap<string, THREE.Object3D>;
+}
+
+let loading: Promise<Models> | null = null;
+
+/** Loads the models once; every caller gets the same set. */
+export function loadGuns(assetsRoot: string, rich: boolean, glowBoost: number): Promise<Models> {
   loading ??= load(assetsRoot, rich, glowBoost);
   return loading;
 }
 
-async function load(assetsRoot: string, rich: boolean, glowBoost: number): Promise<GunSet> {
+async function load(assetsRoot: string, rich: boolean, glowBoost: number): Promise<Models> {
   const gltf = await loadGltf(`${assetsRoot}/models/guns.glb`);
   const swapped = new Map<THREE.Material, THREE.Material>();
   const material = (m: THREE.Material): THREE.Material => {
@@ -58,6 +68,7 @@ async function load(assetsRoot: string, rich: boolean, glowBoost: number): Promi
   };
 
   const set = new Map<WeaponId, GunModel>();
+  const items = new Map<string, THREE.Object3D>();
   for (const root of [...gltf.scene.children]) {
     const id = root.name as WeaponId;
     // glTF is Y up; the game (and the Blender file) is Z up.
@@ -83,15 +94,23 @@ async function load(assetsRoot: string, rich: boolean, glowBoost: number): Promi
     const object = new THREE.Group();
     object.add(turned);
     object.name = id;
+    if (ITEM_MODELS.includes(root.name)) {
+      items.set(root.name, object);
+      continue;
+    }
     if (eject) object.userData.eject = { x: eject.x, y: eject.y, z: eject.z };
     set.set(id, { object, support, muzzle, rear, eject });
   }
-  return set;
+  return { guns: set, items };
 }
 
 /** A copy of a gun to place in a scene (shares geometry and materials). */
 export function cloneGun(gun: GunModel, castShadow = false): THREE.Object3D {
-  const copy = gun.object.clone(true);
+  return cloneModel(gun.object, castShadow);
+}
+
+export function cloneModel(model: THREE.Object3D, castShadow = false): THREE.Object3D {
+  const copy = model.clone(true);
   if (castShadow) copy.traverse((o) => (o.castShadow = true));
   return copy;
 }

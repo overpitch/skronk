@@ -3,7 +3,7 @@
  * never writes to them. Scene is Z-up in map units, same as the simulation.
  */
 import * as THREE from "three";
-import { cloneGun, loadGuns, type GunSet } from "./gunModels";
+import { cloneModel, loadGuns, type GunSet } from "./gunModels";
 import type { Vec3 } from "../math/vec3";
 import type { LevelData } from "../level/types";
 import type { PlayerId, SimEvent } from "../sim/events";
@@ -28,9 +28,9 @@ import { MonsterModels } from "./monsters";
 import { isMonsterId } from "../sim/monsters";
 import { WEAPONS, type WeaponId } from "../sim/weapons";
 
-/** Pickup shapes and colours: a spinning gem for health, armor and ammo, a little gun for weapons. */
+/** Each pickup's colour: the ring under it, and the plain stand-in until its model loads. */
 const PICKUP_COLORS: Record<string, number> = {
-  health: 0xff5050,
+  health: 0x3be07a,
   armor: 0x50a0ff,
   ammo: 0xffc800,
   machinegun: 0xb0b8c8,
@@ -42,8 +42,6 @@ const PICKUP_COLORS: Record<string, number> = {
   rocketlauncher: 0xff5a3a,
   railgun: 0x5fe6ff,
 };
-/** Weapon pickups: the gun model's size on the floor. */
-const PICKUP_GUN_SCALE = 1;
 /** View punch per shot, radians. */
 const SHOT_PUNCH: Record<WeaponId, number> = {
   fists: 0.004,
@@ -56,6 +54,8 @@ const SHOT_PUNCH: Record<WeaponId, number> = {
   railgun: 0.024,
   ricochet: 0.01,
 };
+/** Health, armor and ammo are drawn a little over life size, to read from across a room (more would dip into the floor). */
+const ITEM_SCALE = 1.2;
 const RAIL_COLOR = 0x7ff0ff;
 
 const HORIZONTAL_FOV_DEG = 100;
@@ -259,12 +259,12 @@ export class GameRenderer {
       this.scene.add(light);
     });
 
-    // Pickups: placeholder shapes so map authors (and players) can tell them apart.
+    // Pickups: plain stand-ins in their colour until the models load (`usePickupModels`).
     for (const p of level.pickups) {
       const color = PICKUP_COLORS[p.kind] ?? 0xffffff;
       const mat = new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.4 });
       const isWeapon = WEAPONS.some((w) => w.id === p.kind);
-      const mesh = isWeapon ? weaponPickupShape(mat) : new THREE.Mesh(new THREE.OctahedronGeometry(10), mat);
+      const mesh = isWeapon ? weaponPickupShape(mat) : new THREE.Mesh(new THREE.BoxGeometry(16, 8, 12), mat);
       mesh.position.set(p.origin.x, p.origin.y, p.origin.z);
       mesh.userData.baseZ = p.origin.z;
       this.scene.add(mesh);
@@ -474,30 +474,36 @@ export class GameRenderer {
     this.monsters.useModels(assetsRoot);
     // The gun models replace the built stand-ins in your hands, on bodies and on the floor once they're in.
     loadGuns(assetsRoot, this.quality.richMaterials, this.quality.glowBoost)
-      .then((guns) => {
+      .then(({ guns, items }) => {
         this.viewModel.useGuns(guns);
         this.players.useGuns(guns);
-        this.useGunPickups(guns);
+        this.usePickupModels(guns, items);
       })
       .catch((e) => console.warn("Gun models didn't load; keeping the stand-ins.", e));
   }
 
-  /** Weapon pickups become the gun itself over a ring in the pickup's colour. */
-  private useGunPickups(guns: GunSet) {
+  /** Pickups become the thing itself (the gun, a trauma case, a vest, an ammo can) over a ring in the pickup's colour. */
+  private usePickupModels(guns: GunSet, items: ReadonlyMap<string, THREE.Object3D>) {
     this.pickupKinds.forEach((kind, i) => {
-      const gun = guns.get(kind as WeaponId);
-      const holder = this.pickupMeshes[i];
-      if (!gun || !holder) return;
-      const copy = cloneGun(gun, this.quality.shadows);
-      copy.scale.setScalar(PICKUP_GUN_SCALE);
+      const model = guns.get(kind as WeaponId)?.object ?? items.get(kind);
+      const old = this.pickupMeshes[i];
+      if (!model || !old) return;
+      const copy = cloneModel(model, this.quality.shadows);
+      if (items.has(kind)) copy.scale.setScalar(ITEM_SCALE);
       // Centred on the pickup point, so it turns about its middle.
       const box = new THREE.Box3().setFromObject(copy);
       copy.position.sub(box.getCenter(new THREE.Vector3()));
       const ringMat = new THREE.MeshBasicMaterial({ color: PICKUP_COLORS[kind] ?? 0xffffff, transparent: true, opacity: 0.7, side: THREE.DoubleSide });
       const ring = new THREE.Mesh(new THREE.RingGeometry(14, 15.5, 48), ringMat);
       ring.position.z = -9;
-      holder.clear();
+      const holder = new THREE.Group();
       holder.add(copy, ring);
+      holder.position.copy(old.position);
+      holder.userData.baseZ = old.userData.baseZ;
+      holder.visible = old.visible;
+      this.scene.remove(old);
+      this.scene.add(holder);
+      this.pickupMeshes[i] = holder;
     });
   }
 
