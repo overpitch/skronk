@@ -91,6 +91,8 @@ interface Body {
   phase: number;
   swing: number;
   legAngle: number;
+  /** How far the upper body is turned to shoulder a gun, right now. */
+  stance: number;
   air: number;
   recoil: number;
   /** Seconds since fragged, or -1 while alive. */
@@ -134,6 +136,12 @@ const BODY_GRIP = new THREE.Vector3(10, -3, -8.5);
 const BODY_GUN_SCALE = 0.68;
 /** The left wrist (what the arm reaches for) from where that hand holds the gun. */
 const SUPPORT_WRIST = new THREE.Vector3(-0.5, 1, -1.5);
+/** Characters with a gun stand turned this far (radians, right shoulder back), as you would to shoulder a rifle. */
+const STANCE_TURN = 0.6;
+/** Where that leaves the front of the right shoulder (in the aim's space): longer guns are held further forward, to butt against it. */
+const SHOULDER_FRONT = -0.8;
+/** Characters hold guns this much further out to the right, so the stock tucks under the arm, clear of the ribs. */
+const HOLD_OUT = 2;
 
 const Z = new THREE.Vector3(0, 0, 1);
 
@@ -207,6 +215,7 @@ export class PlayerModels {
       g.clear();
       g.add(copy);
       g.userData.support = gun.support.clone().multiplyScalar(BODY_GUN_SCALE).add(BODY_GRIP).add(SUPPORT_WRIST);
+      g.userData.forward = Math.max(0, SHOULDER_FRONT - (BODY_GRIP.x + gun.rear * BODY_GUN_SCALE));
     }
   }
 
@@ -552,6 +561,7 @@ export class PlayerModels {
       phase: 0,
       swing: 0,
       legAngle: 0,
+      stance: 0,
       air: 0,
       recoil: 0,
       deadFor: -1,
@@ -776,7 +786,9 @@ export class PlayerModels {
     // Legs turn the way they're going; the upper body turns back to the aim and leans with it.
     r.model.rotation.z = b.legAngle;
     b.root.updateMatrixWorld(true);
-    rotateBoneWorld(r.spine, Z, -b.legAngle);
+    b.stance += ((s.weapon === "fists" ? 0 : STANCE_TURN) - b.stance) * ease;
+    rotateBoneWorld(r.spine, Z, -b.legAngle - b.stance);
+    rotateBoneWorld(r.head, Z, b.stance); // eyes stay on the aim
     const pitch = Math.max(-1.2, Math.min(1.2, s.pitch));
     const right = this.tmpRight.set(Math.sin(s.yaw), -Math.cos(s.yaw), 0);
     rotateBoneWorld(r.spine, right, -pitch * 0.25);
@@ -787,7 +799,9 @@ export class PlayerModels {
     b.aim.rotation.y = -pitch * 0.75;
     for (const [id, g] of b.guns) g.visible = id === s.weapon;
     b.recoil = Math.max(0, b.recoil - RECOIL_RECOVERY * dt);
-    b.gun.position.x = -2.5 * b.recoil;
+    const held = b.guns.get(s.weapon);
+    b.gun.position.x = ((held?.userData.forward as number | undefined) ?? 0) - 2.5 * b.recoil;
+    b.gun.position.y = -HOLD_OUT;
     if (s.weapon === "fists") return; // arms swing free
     b.root.updateMatrixWorld(true);
     // Hands on the gun, elbows bent down and out.
@@ -795,13 +809,24 @@ export class PlayerModels {
     pole.set(0, 0, -1).addScaledVector(right, 0.7);
     reach(r.rightArm[0], r.rightArm[1], r.rightArm[2], b.gun.localToWorld(this.tmpTarget.copy(RIGHT_GRIP)), pole);
     pole.set(0, 0, -1).addScaledVector(right, -0.7);
-    const support = (b.guns.get(s.weapon)?.userData.support as THREE.Vector3 | undefined) ?? LEFT_GRIP;
-    reach(r.leftArm[0], r.leftArm[1], r.leftArm[2], b.gun.localToWorld(this.tmpTarget.copy(support)), pole);
+    const support = (held?.userData.support as THREE.Vector3 | undefined) ?? LEFT_GRIP;
+    const [upper, lower, hand] = r.leftArm;
+    const shoulder = upper.getWorldPosition(this.tmpShoulder);
+    const elbow = lower.getWorldPosition(this.tmpElbow);
+    const arm = shoulder.distanceTo(elbow) + elbow.distanceTo(hand.getWorldPosition(this.tmpTarget));
+    // Too far to reach: hold the gun nearer, rather than stretch out beside it.
+    b.gun.worldToLocal(shoulder);
+    const across = arm * arm * 0.94 - (support.y - shoulder.y) ** 2 - (support.z - shoulder.z) ** 2;
+    this.tmpTarget.copy(support);
+    this.tmpTarget.x = Math.min(support.x, shoulder.x + Math.sqrt(Math.max(0, across)));
+    reach(upper, lower, hand, b.gun.localToWorld(this.tmpTarget), pole);
   }
 
   private tmpRight = new THREE.Vector3();
   private tmpPole = new THREE.Vector3();
   private tmpTarget = new THREE.Vector3();
+  private tmpShoulder = new THREE.Vector3();
+  private tmpElbow = new THREE.Vector3();
 
 
   /** A limb along +Z from 0 to `length`: a capsule in Full detail, a block in Light. Shared between bodies. */

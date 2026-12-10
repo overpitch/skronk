@@ -19,6 +19,8 @@ export interface GunModel {
   readonly support: THREE.Vector3;
   /** The end of the barrel, from the grip. */
   readonly muzzle: THREE.Vector3;
+  /** How far back the gun goes (the butt of its stock), from the grip: negative is behind it. */
+  readonly rear: number;
   /** Where spent cases fly out, from the grip (the chaingun). Also on `object.userData.eject`. */
   readonly eject: THREE.Vector3 | null;
 }
@@ -69,6 +71,7 @@ async function load(assetsRoot: string, rich: boolean, glowBoost: number): Promi
     const support = at("support").sub(grip);
     const muzzle = at("muzzle").sub(grip);
     const eject = mark("eject")?.sub(grip) ?? null;
+    const rear = new THREE.Box3().setFromObject(turned).min.x - grip.x;
     turned.position.copy(grip).negate();
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -81,7 +84,7 @@ async function load(assetsRoot: string, rich: boolean, glowBoost: number): Promi
     object.add(turned);
     object.name = id;
     if (eject) object.userData.eject = { x: eject.x, y: eject.y, z: eject.z };
-    set.set(id, { object, support, muzzle, eject });
+    set.set(id, { object, support, muzzle, rear, eject });
   }
   return set;
 }
