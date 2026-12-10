@@ -10,7 +10,7 @@
  * baked onto each. The zombie has Quaternius's motions (ual-motions.glb) and its own death.
  */
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { loadGltf } from "./gltf";
 
 export interface RigDef {
   /** File under assets/models/. */
@@ -76,7 +76,7 @@ export interface RigAsset {
 /** Loads a model; `light`: its lighter copy (fewer triangles, smaller textures; `name.light.glb`) for Light quality. */
 export async function loadRig(def: RigDef, assetsRoot: string, light = false): Promise<RigAsset> {
   const file = light ? def.file.replace(/\.glb$/, ".light.glb") : def.file;
-  const gltf = await new GLTFLoader().loadAsync(`${assetsRoot}/models/${file}`);
+  const gltf = await loadGltf(`${assetsRoot}/models/${file}`);
   // glTF is Y-up facing +Z; the game is Z-up facing +X.
   const turned = new THREE.Group();
   // glTF x, y (up), z (forward) become the game's y (left), z (up), x (forward).

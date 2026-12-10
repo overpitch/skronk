@@ -8,11 +8,8 @@
  * quality the rest become plain lit colour (Lambert) instead of metal and polymer.
  */
 import * as THREE from "three";
-import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import dracoWasm from "three/examples/jsm/libs/draco/gltf/draco_decoder.wasm?url";
-import dracoWrapper from "three/examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js?url";
 import { brighten } from "./glow";
+import { loadGltf } from "./gltf";
 import type { WeaponId } from "../sim/weapons";
 
 export interface GunModel {
@@ -38,19 +35,8 @@ export function loadGuns(assetsRoot: string, rich: boolean, glowBoost: number): 
   return loading;
 }
 
-/** The file's geometry is Draco-compressed; the decoder comes with three and is bundled with the game. */
-async function loadCompressed(url: string) {
-  const bundled: Record<string, string> = { "draco_decoder.wasm": dracoWasm, "draco_wasm_wrapper.js": dracoWrapper };
-  const draco = new DRACOLoader(new THREE.LoadingManager().setURLModifier((name) => bundled[name] ?? name));
-  try {
-    return await new GLTFLoader().setDRACOLoader(draco).loadAsync(url);
-  } finally {
-    draco.dispose(); // its workers aren't needed again
-  }
-}
-
 async function load(assetsRoot: string, rich: boolean, glowBoost: number): Promise<GunSet> {
-  const gltf = await loadCompressed(`${assetsRoot}/models/guns.glb`);
+  const gltf = await loadGltf(`${assetsRoot}/models/guns.glb`);
   const swapped = new Map<THREE.Material, THREE.Material>();
   const material = (m: THREE.Material): THREE.Material => {
     let out = swapped.get(m);

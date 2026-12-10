@@ -10,6 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "guns": "/Applications/Blender.app/Contents/MacOS/Blender -b -P tools/blender/guns.py -- public/assets/models/guns.glb",
+    "models:compress": "node tools/compress-models.mjs",
     "textures": "node tools/gen-textures.mjs",
     "maps:test": "node tools/make-test-map.mjs",
     "tb:install": "node tools/install-trenchbroom-config.mjs",
