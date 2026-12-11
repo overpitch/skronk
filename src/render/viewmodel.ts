@@ -11,7 +11,7 @@ import { brighten, brightenGlowParts } from "./glow";
 import { SWITCH_TICKS, type WeaponId } from "../sim/weapons";
 import { TICK_DT } from "../sim/tick";
 import { cloneGun, spinGun, type GunSet } from "./gunModels";
-import { beltSwayFor, Ejecta } from "./gunMotion";
+import { beltSwayFor, Ejecta, poseAction, PUMP_BACK, PUMP_FORWARD, pumpSlide } from "./gunMotion";
 
 const REST = new THREE.Vector3(4.4, -4.2, -13.5);
 /** Fixed horizontal FOV, like the world camera, so the gun sits the same on any screen shape. */
@@ -19,6 +19,9 @@ const HORIZONTAL_FOV_DEG = 74;
 const KICK_RECOVERY = 16; // per second, exponential
 /** How far below the view a weapon goes while being swapped. */
 const SWAP_DROP = 9;
+/** Where loading brings the gun, from its rest, and how it's turned: so you see the pump work. */
+const LOAD_MOVE = new THREE.Vector3(0.8, 1.3, -3.5);
+const LOAD_TURN = new THREE.Euler(0.1, 1.0, -0.5);
 const SWAP_SECONDS = SWITCH_TICKS * TICK_DT;
 /**
  * Where the hand holds a gun model, in the holder's space, and how big the model is drawn. Guns are
@@ -61,6 +64,8 @@ export class ViewModel {
   /** 1 while the weapon is out of view (swapping), easing to 0 as it comes up. */
   private swap = 0;
   private jab = 0;
+  /** Loading (the shotgun's pump): seconds in and how long it takes, or null. */
+  private load: { t: number; seconds: number } | null = null;
   /** Spent cases and links, in view space. */
   private ejecta: Ejecta;
   private m4 = new THREE.Matrix4();
@@ -300,19 +305,26 @@ export class ViewModel {
     this.flash.scale.setScalar((weapon === "shotgun" ? 4.5 : 3) + Math.random() * 1.5);
   }
 
+  /** The gun in hand is being loaded, over `seconds`. */
+  startLoad(seconds: number) {
+    this.load = { t: 0, seconds };
+  }
+
   private show(weapon: WeaponId, animate: boolean) {
     for (const [id, m] of this.models) m.group.visible = id === weapon;
     this.current = weapon;
     this.kick = 0;
     this.jab = 0;
+    this.load = null;
     if (animate) this.swap = 1;
   }
 
   /**
    * speedFraction: horizontal speed / max run speed. `weapon` is the one in hand. `eye`: the world
    * camera, so things hanging off the gun know which way is down and how the view moves.
+   * `loaded`: rounds ready (the shotgun's hammers).
    */
-  update(dt: number, speedFraction: number, onGround: boolean, visible: boolean, weapon: WeaponId, spin = 0, eye?: THREE.Object3D) {
+  update(dt: number, speedFraction: number, onGround: boolean, visible: boolean, weapon: WeaponId, spin = 0, eye?: THREE.Object3D, loaded = 0) {
     if (weapon !== this.current) this.show(weapon, true);
     this.holder.visible = visible;
     const m = this.models.get(weapon)!;
@@ -333,6 +345,25 @@ export class ViewModel {
 
     this.holder.position.set(REST.x + bobX, REST.y + bobY - drop, REST.z + this.kick * m.kickBack);
     this.holder.rotation.set(this.kick * m.kickPitch - this.swap * 0.5, 0, 0);
+    if (this.load && (this.load.t += dt) >= this.load.seconds) this.load = null;
+    const through = this.load ? this.load.t / this.load.seconds : 0;
+    const slide = this.load ? pumpSlide(through) : 0;
+    // The hammers come up as the pump reaches the back.
+    if (m.gun) poseAction(m.gun, slide, this.load && through >= PUMP_BACK ? 2 : loaded);
+    if (this.load) {
+      // Brought up and across, rolled to show its side, and jerked by each end of the stroke.
+      const smooth = (k: number) => k * k * (3 - 2 * k);
+      const raise = smooth(Math.min(1, through / 0.14)) * smooth(Math.min(1, (1 - through) / 0.24));
+      const jolt = (at: number) => (through < at ? 0 : Math.exp(-(through - at) * 22));
+      const back = jolt(PUMP_BACK);
+      const forward = jolt(PUMP_FORWARD);
+      this.holder.position.x += LOAD_MOVE.x * raise;
+      this.holder.position.y += LOAD_MOVE.y * raise + back * 0.25 - forward * 0.3;
+      this.holder.position.z += LOAD_MOVE.z * raise + back * 0.9 - forward * 0.9;
+      this.holder.rotation.x += LOAD_TURN.x * raise + back * 0.06 - forward * 0.05;
+      this.holder.rotation.y += LOAD_TURN.y * raise;
+      this.holder.rotation.z += LOAD_TURN.z * raise;
+    }
     if (eye) {
       // The view scene is camera space: down is the world's down as the eye sees it.
       const down = this.v1.set(0, 0, -1).applyQuaternion(eye.getWorldQuaternion(this.q1).invert());

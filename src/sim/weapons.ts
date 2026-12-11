@@ -85,6 +85,12 @@ export interface WeaponSpec {
   spunTicks: number;
   /** Ricochet: bounces off walls this many times without losing speed (0: stops at the first). */
   ricochets: number;
+  /**
+   * Rounds it holds ready (the shotgun's two barrels); empty, it won't fire until its owner loads
+   * it, which takes loadTicks and fills it up. 0: no loading, it fires straight from its ammo.
+   */
+  magazine: number;
+  loadTicks: number;
   /** 0: never runs out. */
   ammoPerShot: number;
   maxAmmo: number;
@@ -112,6 +118,8 @@ const base = {
   spinUpTicks: 0,
   spunTicks: 0,
   ricochets: 0,
+  magazine: 0,
+  loadTicks: 0,
   pickupAmmo: 0,
   boxAmmo: 0,
 };
@@ -155,7 +163,10 @@ export const WEAPONS: readonly WeaponSpec[] = [
     id: "shotgun",
     name: "Shotgun",
     shot: "hitscan",
-    fireTicks: secondsToTicks(0.95),
+    // Two barrels: the second shot can follow quickly, then it has to be pumped.
+    fireTicks: secondsToTicks(0.45),
+    magazine: 2,
+    loadTicks: secondsToTicks(0.7),
     // Point blank, every pellet in: 110, a kill without armor. Weak past mid range.
     damage: 10,
     falloff: { start: 192, end: 768, min: 0.2 },
@@ -194,10 +205,12 @@ export const WEAPONS: readonly WeaponSpec[] = [
     name: "Grenade launcher",
     shot: "projectile",
     fireTicks: secondsToTicks(0.8),
-    damage: 100,
+    // Slow and easy to run from, so it has to count: a kill from full health within about 65
+    // units of the blast (5 feet), and it doesn't care who threw it.
+    damage: 160,
     speed: 700,
     radius: 4,
-    splash: { radius: 150, damage: 100, knockback: 620, selfDamage: 0.4 },
+    splash: { radius: 180, damage: 160, knockback: 620, selfDamage: 1 },
     gravity: 800,
     bounce: 0.55,
     fuseTicks: secondsToTicks(2),
@@ -309,6 +322,15 @@ export const shotSpec = (kind: ShotKind): WeaponSpec => (kind === "spit" ? SPIT 
 /** The machine gun, for code and tests about "the gun" (the one you spawn holding). */
 export const WEAPON = WEAPONS[MACHINE_GUN];
 
+/** The shotgun's two barrels: the only gun that's loaded by hand, so `loaded` needs no weapon index. */
+const MAGAZINE = weaponById("shotgun").magazine;
+
+/** Loading would put something in: a magazine that isn't full, and rounds to fill it with. */
+export function canLoad(p: Pick<Armed, "weapon" | "ammo" | "loaded" | "loading">): boolean {
+  const size = WEAPONS[p.weapon].magazine;
+  return size > 0 && p.loading === 0 && p.loaded < Math.min(size, p.ammo[p.weapon]);
+}
+
 /** What you have when you spawn: fists and the machine gun, in hand. */
 export const SPAWN_WEAPONS = (1 << FISTS) | (1 << MACHINE_GUN);
 export const SPAWN_AMMO = 100;
@@ -325,8 +347,12 @@ export interface Armed {
   weapon: number;
   /** Bit i set: holds weapon i. */
   weapons: number;
-  /** Ammo per weapon, by index. */
+  /** Ammo per weapon, by index (the shotgun's includes the rounds in its barrels). */
   ammo: number[];
+  /** Rounds ready in the gun that has a magazine (the shotgun): never more than its ammo. */
+  loaded: number;
+  /** Ticks of loading still to go, 0 when not loading. */
+  loading: number;
   /** Ticks until the weapon in hand can fire. */
   fireCooldown: number;
   /** Chaingun: how far spun up, 0..1. */
@@ -337,16 +363,17 @@ export const holds = (p: Pick<Armed, "weapons">, w: number) => (p.weapons & (1 <
 /** Holds it and has the ammo for a shot. */
 export const canFire = (p: Pick<Armed, "weapons" | "ammo">, w: number) => holds(p, w) && p.ammo[w] >= WEAPONS[w].ammoPerShot;
 
-export function startingArms(): Pick<Armed, "weapon" | "weapons" | "ammo" | "spin"> {
+export function startingArms(): Pick<Armed, "weapon" | "weapons" | "ammo" | "loaded" | "loading" | "spin"> {
   const ammo = WEAPONS.map(() => 0);
   ammo[MACHINE_GUN] = SPAWN_AMMO;
-  return { weapon: MACHINE_GUN, weapons: SPAWN_WEAPONS, ammo, spin: 0 };
+  return { weapon: MACHINE_GUN, weapons: SPAWN_WEAPONS, ammo, loaded: MAGAZINE, loading: 0, spin: 0 };
 }
 
 /** Puts weapon `w` in hand, if you hold it with ammo. Returns whether it changed. */
 export function switchWeapon(p: Armed, w: number): boolean {
   if (w < 0 || w >= WEAPON_COUNT || w === p.weapon || !canFire(p, w)) return false;
   p.weapon = w;
+  p.loading = 0; // half-loaded is not loaded
   p.fireCooldown = Math.max(p.fireCooldown, SWITCH_TICKS);
   return true;
 }
@@ -367,31 +394,48 @@ export interface TriggerResult {
   dry: boolean;
   /** The weapon in hand changed (a switch asked for, or out of ammo). */
   switched: boolean;
+  /** Loading began. */
+  loadStarted: boolean;
 }
 
 /**
  * One tick of the trigger: cooldown, a switch asked for (`cmd.weapon` is a slot,
  * 0 for none), firing and ammo. The sim and a network client's prediction both
- * run this, so their timing agrees; the sim then makes the shot itself.
+ * run this, so their timing agrees; the sim then makes the shot itself. Loading can
+ * begin right after a shot, and nothing fires until it's done.
  */
-export function triggerTick(p: Armed, cmd: Pick<PlayerCommand, "fire" | "weapon">): TriggerResult {
+export function triggerTick(p: Armed, cmd: Pick<PlayerCommand, "fire" | "load" | "weapon">): TriggerResult {
   if (p.fireCooldown > 0) p.fireCooldown--;
+  if (p.loading > 0 && --p.loading === 0) p.loaded = Math.min(WEAPONS[p.weapon].magazine, p.ammo[p.weapon]);
   let switched = cmd.weapon > 0 && switchWeapon(p, cmd.weapon - 1);
   const spec = WEAPONS[p.weapon];
   // The chaingun spins up while the trigger's held, and winds down (a bit quicker) when it isn't.
   if (spec.spinUpTicks > 0 && cmd.fire) p.spin = Math.min(1, (p.spin ?? 0) + 1 / spec.spinUpTicks);
   else p.spin = Math.max(0, (p.spin ?? 0) - 1.5 / Math.max(1, spec.spinUpTicks || 60));
-  if (!cmd.fire || p.fireCooldown > 0) return { fired: false, dry: false, switched };
+  if (cmd.load && canLoad(p)) {
+    p.loading = spec.loadTicks;
+    p.fireCooldown = Math.max(p.fireCooldown, spec.loadTicks);
+    return { fired: false, dry: false, switched, loadStarted: true };
+  }
+  if (!cmd.fire || p.fireCooldown > 0) return { fired: false, dry: false, switched, loadStarted: false };
   if (p.ammo[p.weapon] < spec.ammoPerShot) {
     // Out: switch to something that still shoots.
     const next = EMPTY_SWITCH_ORDER.find((w) => canFire(p, w)) ?? FISTS;
     if (switchWeapon(p, next)) switched = true;
     else p.fireCooldown = spec.fireTicks * 2;
-    return { fired: false, dry: true, switched };
+    return { fired: false, dry: true, switched, loadStarted: false };
+  }
+  if (spec.magazine > 0) {
+    if (p.loaded <= 0) {
+      // Rounds to spare but none in the barrels: a click, until they load it.
+      p.fireCooldown = spec.fireTicks;
+      return { fired: false, dry: true, switched, loadStarted: false };
+    }
+    p.loaded--;
   }
   p.ammo[p.weapon] -= spec.ammoPerShot;
   p.fireCooldown = spec.spinUpTicks > 0 ? Math.round(spec.fireTicks + (spec.spunTicks - spec.fireTicks) * p.spin) : spec.fireTicks;
-  return { fired: true, dry: false, switched };
+  return { fired: true, dry: false, switched, loadStarted: false };
 }
 
 /** Share of a hitscan shot's damage left after travelling `distance`. */

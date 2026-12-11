@@ -37,6 +37,7 @@ import { canFire, cycleWeapon, weaponById, WEAPONS, type Armed, type WeaponId } 
 function armFully(p: Armed) {
   p.weapons = (1 << WEAPONS.length) - 1;
   p.ammo = WEAPONS.map((w) => w.maxAmmo);
+  p.loaded = weaponById("shotgun").magazine;
 }
 
 /** Your player id in a game on this machine (a network game gets one from the server). */
@@ -167,8 +168,12 @@ async function start() {
         { kind: "slider", key: "falloffEnd", label: "Weakest from", min: 64, max: 2048, step: 32, get: () => falloff.end, set: (v) => (falloff.end = Math.max(v, falloff.start + 1)), show: m },
         { kind: "slider", key: "falloffMin", label: "Weakest", min: 0, max: 1, step: 0.05, get: () => falloff.min, set: (v) => (falloff.min = v), show: (v) => `${Math.round(v * 100)}%` },
         {
-          kind: "slider", key: "fireSeconds", label: "Between shots", min: 0.3, max: 2, step: 0.05,
+          kind: "slider", key: "barrelSeconds", label: "Between barrels", min: 0.1, max: 2, step: 0.05,
           get: () => shotgun.fireTicks / TICK_RATE, set: (v) => (shotgun.fireTicks = Math.round(v * TICK_RATE)), show: (v) => `${v.toFixed(2)} s`,
+        },
+        {
+          kind: "slider", key: "loadSeconds", label: "Loading", min: 0.4, max: 2, step: 0.05,
+          get: () => shotgun.loadTicks / TICK_RATE, set: (v) => (shotgun.loadTicks = Math.round(v * TICK_RATE)), show: (v) => `${v.toFixed(2)} s`,
         },
         { kind: "slider", key: "knockback", label: "Shove per pellet", min: 0, max: 40, step: 1, get: () => shotgun.knockback, set: (v) => (shotgun.knockback = v) },
       ],
@@ -654,11 +659,12 @@ async function start() {
     acc = !net && !active ? 0 : acc + dt;
     let ticks = 0;
     let firedNow = false;
+    let loadNow = false;
     let firedWeapon: WeaponId = WEAPONS[me.weapon].id;
     frameEvents.length = 0;
     while (acc >= TICK_DT && ticks < MAX_TICKS_PER_FRAME) {
       const local = { ...input.command(), weapon: weaponSlot() };
-      const mine = active ? local : { ...local, forward: 0, right: 0, jump: false, sprint: false, fire: false, portal: false, weapon: 0 };
+      const mine = active ? local : { ...local, forward: 0, right: 0, jump: false, sprint: false, fire: false, portal: false, load: false, weapon: 0 };
       // This tick's events: from our own step, or from the server's snapshots.
       const tickEvents: SimEvent[] = [];
       if (net) {
@@ -680,6 +686,7 @@ async function start() {
           firedNow = true;
           firedWeapon = predicted.weapon;
         }
+        if (predicted.loadStarted) loadNow = true;
       } else {
         // A deliberate jump, not fire: you're usually still shooting when the match ends.
         const press = mine.jump;
@@ -737,6 +744,10 @@ async function start() {
     );
     if (showcaseLabel) showcaseLabel.textContent = `${myCharacter ? characterLabel(myCharacter) : "Built body"}: ${renderer.showcasePose} (C: next character)`;
     if (firedNow) renderer.localShot(firedWeapon);
+    if (loadNow || (!net && frameEvents.some((e) => e.type === "load" && e.player === localId))) {
+      renderer.localLoad(WEAPONS[me.weapon].id);
+      input.rumble(0.25, 0.4, 70);
+    }
     // Rumble: your shots (harder for the heavy weapons), hits on you (by damage), being fragged.
     const rumbleShot = (w: WeaponId) => {
       if (w === "machinegun") input.rumble(0.05, 0.25, 50);
@@ -749,11 +760,12 @@ async function start() {
       if (e.type === "hit" && e.victim === localId) input.rumble(Math.min(1, 0.3 + e.damage / 60), 0.4, 140);
       if (e.type === "kill" && e.victim === localId) input.rumble(1, 0.8, 450);
     }
-    const said = hud.update(world, me, frameEvents, dt, input.scoresHeld);
+    const said = hud.update(world, me, frameEvents, dt, input.scoresHeld, input.padStatus ? "X" : "L");
     // In a network game your shot's sound plays when you fire, not when the server's word comes back.
-    const heard = net ? frameEvents.filter((e) => !(e.type === "fire" && e.player === localId)) : frameEvents;
+    const heard = net ? frameEvents.filter((e) => !((e.type === "fire" || e.type === "load") && e.player === localId)) : frameEvents;
     if (firedNow) heard.push({ type: "fire", player: localId, weapon: firedWeapon, projectile: -1, origin: { ...eye }, dir: { x: 0, y: 0, z: 0 } });
-    sfx.play(heard, localId, eye, input.yaw);
+    if (loadNow) heard.push({ type: "load", player: localId, weapon: WEAPONS[me.weapon].id });
+    sfx.play(heard, world, localId, eye, input.yaw);
     sfx.announce(said);
     if (active) sfx.movement(world, localId, eye, input.yaw, dt);
 

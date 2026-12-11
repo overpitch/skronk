@@ -59,6 +59,8 @@ export class Hud {
   private armor = el("hud-armor");
   private ammo = el("hud-ammo");
   private weaponName = el("hud-weapon");
+  private rounds = el("hud-rounds");
+  private loadMsg = el("load-msg");
   private weaponBar = el("weapon-bar");
   private barText = "";
   private frags = el("hud-frags");
@@ -127,7 +129,7 @@ export class Hud {
     this.scope.style.display = level > 0 ? "block" : "none";
   }
 
-  update(world: World, me: PlayerState, events: readonly SimEvent[], dt: number, showScores = false): Announcement[] {
+  update(world: World, me: PlayerState, events: readonly SimEvent[], dt: number, showScores = false, loadKey = "L"): Announcement[] {
     const over = world.match.phase === "over";
     const said = this.announce(world, me, events);
     this.hitDirections(me, events, dt);
@@ -188,7 +190,14 @@ export class Hud {
     const spec = WEAPONS[me.weapon];
     const ammo = me.ammo[me.weapon];
     setText(this.weaponName, spec.name.toUpperCase());
-    setText(this.ammo, spec.ammoPerShot > 0 ? String(ammo) : "");
+    // With a magazine: a shell for each barrel, lit if it's loaded, and the number is what's spare.
+    setText(this.ammo, spec.ammoPerShot > 0 ? String(spec.magazine > 0 ? Math.max(0, ammo - me.loaded) : ammo) : "");
+    this.rounds.classList.toggle("hidden", spec.magazine === 0);
+    this.rounds.classList.toggle("loading", me.loading > 0);
+    [...this.rounds.children].forEach((shell, i) => shell.classList.toggle("spent", me.loaded <= i));
+    const empty = me.alive && !over && spec.magazine > 0 && me.loaded === 0 && ammo > 0 && me.loading === 0;
+    this.loadMsg.classList.toggle("hidden", !empty);
+    if (empty) setText(this.loadMsg, `Empty: ${loadKey} to load`);
     this.updateWeaponBar(me);
     setText(this.frags, `${world.match.horde ? "KILLS" : "FRAGS"} ${me.frags}`);
     this.health.classList.toggle("low", me.health <= 25);

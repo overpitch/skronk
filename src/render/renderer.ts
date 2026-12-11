@@ -26,7 +26,8 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { MonsterModels } from "./monsters";
 import { isMonsterId } from "../sim/monsters";
-import { WEAPONS, type WeaponId } from "../sim/weapons";
+import { TICK_DT } from "../sim/tick";
+import { weaponById, WEAPONS, type WeaponId } from "../sim/weapons";
 
 /** Each pickup's colour: the ring under it, and the plain stand-in until its model loads. */
 const PICKUP_COLORS: Record<string, number> = {
@@ -424,7 +425,7 @@ export class GameRenderer {
     }
     // Looking through a scope: the gun is put away.
     this.viewModel.scene.visible = (frame.scope ?? 0) < 0.5;
-    this.viewModel.update(dt, speed, !!me?.onGround, !!me?.alive, WEAPONS[me?.weapon ?? 1]?.id ?? "machinegun", me?.spin ?? 0, this.camera);
+    this.viewModel.update(dt, speed, !!me?.onGround, !!me?.alive, WEAPONS[me?.weapon ?? 1]?.id ?? "machinegun", me?.spin ?? 0, this.camera, me?.loaded ?? 0);
 
     if (this.quality.shadows) this.renderer.shadowMap.needsUpdate = true;
     this.portals.renderViews(this.renderer, this.camera, world.portals, (p) => world.linkedPortal(p));
@@ -521,6 +522,11 @@ export class GameRenderer {
   }
 
   /** Your weapon going off: kick, view punch and muzzle flash (a punch has no flash). */
+  /** You began loading the gun in hand. */
+  localLoad(weapon: WeaponId) {
+    this.viewModel.startLoad(weaponById(weapon).loadTicks * TICK_DT);
+  }
+
   localShot(weapon: WeaponId) {
     this.viewModel.fire(weapon);
     const punch = SHOT_PUNCH[weapon];
@@ -561,6 +567,9 @@ export class GameRenderer {
         case "shotThroughPortal":
           // The tracer starts fresh out of the exit: no offset, tail grows from the exit.
           this.tracerOffsets.set(e.projectile, { offset: new THREE.Vector3(), born: now });
+          break;
+        case "load":
+          this.players.startLoad(e.player, weaponById(e.weapon).loadTicks * TICK_DT);
           break;
         case "fire":
           this.players.fired(e.player);

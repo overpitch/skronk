@@ -26,6 +26,8 @@ export function captureSnapshot(world: World): WorldSnapshot {
     weapon: p.weapon,
     weapons: p.weapons,
     ammo: [...p.ammo],
+    loaded: p.loaded,
+    loading: p.loading,
     firing: p.firing,
     spin: p.spin,
     frags: p.frags,
@@ -97,6 +99,8 @@ export function applySnapshot(world: World, snap: WorldSnapshot) {
     p.weapon = s.weapon;
     p.weapons = s.weapons;
     p.ammo = [...s.ammo];
+    p.loaded = s.loaded;
+    p.loading = s.loading;
     p.firing = s.firing;
     p.spin = s.spin ?? 0;
     p.frags = s.frags;

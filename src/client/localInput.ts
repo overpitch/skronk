@@ -105,6 +105,8 @@ export class LocalInput {
    * button "held" forever and blocked every later shot.
    */
   private portalPresses = 0;
+  /** L, or X on a controller, pressed since the sim last read a command: load the gun. */
+  private loadPressed = false;
   /** A weapon change asked for since the sim last read a command: a slot (1 = fists), or a step up/down the slots. */
   private weaponRequest: { slot: number } | { cycle: number } | null = null;
   private wheel = 0;
@@ -133,6 +135,7 @@ export class LocalInput {
       this.keys.add(e.code);
       if (e.code === "Tab") e.preventDefault(); // held for the scoreboard, not moving focus
       if (e.code === "KeyE" && !e.repeat) this.portalPresses++;
+      if (e.code === "KeyL" && !e.repeat) this.loadPressed = true;
       // Number keys pick a weapon by slot: 1-9 (0 would pick a tenth, if there were one).
       const digit = /^Digit([0-9])$/.exec(e.code);
       const slot = digit ? Number(digit[1]) || 10 : 0;
@@ -144,6 +147,7 @@ export class LocalInput {
       this.keys.clear();
       this.mouseButtons = 0;
       this.portalPresses = 0;
+      this.loadPressed = false;
       this.weaponRequest = null;
     });
 
@@ -255,6 +259,7 @@ export class LocalInput {
     } else if (justPressed(PAD_RB)) {
       this.weaponRequest = { cycle: 1 };
     }
+    if (!menuOpen && justPressed(PAD_X)) this.loadPressed = true;
     if (!menuOpen && justPressed(PAD_L3)) this.padSprint = !this.padSprint;
     if (!menuOpen && justPressed(PAD_R3)) this.padZoom = !this.padZoom;
     this.padPrev = pad.buttons.map((b) => b.pressed);
@@ -297,6 +302,7 @@ export class LocalInput {
       fire: (this.mouseButtons & 1) !== 0 || this.pad.fire,
       // E as well as right click: two-finger clicks are awkward on a trackpad mid-fight.
       portal: this.takePortalPress() || this.pad.portal,
+      load: this.takeLoadPress(),
     };
   }
 
@@ -312,6 +318,12 @@ export class LocalInput {
     if (this.portalPresses === 0) return false;
     this.portalPresses = 0;
     return true;
+  }
+
+  private takeLoadPress(): boolean {
+    const pressed = this.loadPressed;
+    this.loadPressed = false;
+    return pressed;
   }
 
   /** A rumble on the controller, if it has one: `strong` the low motor, `weak` the high one (0..1). */

@@ -5,6 +5,9 @@
 import type { PlayerId, SimEvent } from "../sim/events";
 import type { Vec3 } from "../math/vec3";
 import { MOVE } from "../sim/movement";
+import { TICK_DT } from "../sim/tick";
+import { weaponById, type WeaponId } from "../sim/weapons";
+import { PUMP_BACK, PUMP_FORWARD } from "../render/gunMotion";
 import type { World } from "../sim/world";
 import type { Announcement } from "./hud";
 
@@ -18,6 +21,9 @@ const HEARTBEAT_HEALTH = 25;
 
 const HEARING_DISTANCE = 1600;
 
+/** Soft clipping for a WaveShaper: quiet sounds come out louder, loud ones level off below 1. */
+const OVERDRIVE = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 1.6));
+
 export class Sfx {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -26,6 +32,8 @@ export class Sfx {
   /** Per player: ground covered since the last footstep, whether on the ground and how fast falling last frame. */
   private feet = new Map<PlayerId, { travelled: number; onGround: boolean; fall: number; x: number; y: number }>();
   private heartTime = 0;
+  /** Each player's last pump sound, to cut it off if they switch or die. */
+  private pumps = new Map<PlayerId, GainNode>();
 
   /** 0 silent, 1 full. */
   setVolume(volume: number) {
@@ -50,7 +58,7 @@ export class Sfx {
   }
 
   /** Plays sounds for a frame's events, heard from the listener's position and facing. */
-  play(events: readonly SimEvent[], localId: PlayerId, ear: Vec3, yaw: number) {
+  play(events: readonly SimEvent[], world: World, localId: PlayerId, ear: Vec3, yaw: number) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== "running") return;
     const at = (pos: Vec3) => this.place(pos, ear, yaw);
@@ -91,7 +99,14 @@ export class Sfx {
         case "explosion":
           this.blast(...at(e.pos));
           break;
+        case "load": {
+          const who = world.players.get(e.player);
+          if (e.player === localId) this.pump(1, 0, e.player, e.weapon);
+          else if (who) this.pump(...at(who.origin), e.player, e.weapon);
+          break;
+        }
         case "weaponSwitch":
+          this.stopPump(e.player);
           if (e.player === localId) {
             this.tone("square", 1100, 1000, 0.02, 0.06);
             this.tone("square", 700, 650, 0.03, 0.06, 0.07);
@@ -113,6 +128,7 @@ export class Sfx {
           }
           break;
         case "kill":
+          this.stopPump(e.victim);
           if (e.attacker === localId && e.victim !== localId) {
             this.tone("triangle", 880, 880, 0.09, 0.3);
             this.tone("triangle", 1320, 1320, 0.14, 0.3, 0.08);
@@ -349,6 +365,23 @@ export class Sfx {
     src.start(t, Math.random() * 0.2, Math.min(1.2, seconds + 0.02));
   }
 
+  /** Noise through a fixed filter, its loudness following [seconds, gain] points. */
+  private swell(dest: AudioNode, type: BiquadFilterType, freq: number, q: number, shape: readonly (readonly [number, number])[], delay = 0) {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = freq;
+    f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(shape[0][1], t);
+    for (const [at, gain] of shape.slice(1)) g.gain.linearRampToValueAtTime(gain, t + at);
+    src.connect(f).connect(g).connect(dest);
+    src.start(t, Math.random() * 0.2, Math.min(1.2, shape[shape.length - 1][0]));
+  }
+
   /** A sine that drops in pitch: the body of a shot or a blast. */
   private drop(dest: AudioNode, from: number, to: number, seconds: number, gain: number, type: OscillatorType = "sine") {
     const ctx = this.ctx!;
@@ -379,12 +412,56 @@ export class Sfx {
     this.noiseBurst(dest, "lowpass", 900, 200, 0.08, 0.6);
   }
 
-  /** Shotgun: a heavy bang with a low thump under it. */
+  /**
+   * Shotgun: a short deep kick, then a wall of noise that holds for a quarter of
+   * a second and takes a full second to die away. Mostly mid-range: that is what
+   * makes it a blast and not a bass note. Overdriven, so it is dense without clipping.
+   */
   private boom(gain: number, pan: number) {
     if (gain <= 0.01) return;
-    const dest = this.out(gain, pan);
-    this.noiseBurst(dest, "lowpass", 3500, 300, 0.3, 1.1);
-    this.drop(dest, 120, 35, 0.22, 1);
+    const ctx = this.ctx!;
+    const drive = ctx.createWaveShaper();
+    drive.curve = OVERDRIVE;
+    drive.oversample = "2x";
+    drive.connect(this.out(gain * 1.5, pan));
+    const pitch = 0.93 + Math.random() * 0.14;
+    this.drop(drive, 95 * pitch, 36, 0.2, 1.2);
+    // The blast in three layers (low, middle, hiss), each with its own shape; the shelf from 0.3 to 0.65 s is the echo.
+    this.swell(drive, "bandpass", 170 * pitch, 0.6, [[0, 1.2], [0.05, 2.2], [0.25, 2.4], [0.31, 1.4], [0.5, 1.1], [0.64, 0.95], [0.74, 0.45], [0.84, 0.18], [1.02, 0]]);
+    this.swell(drive, "bandpass", 480 * pitch, 0.6, [[0, 1], [0.05, 1.2], [0.16, 0.75], [0.4, 0.45], [0.62, 0.38], [0.74, 0.18], [0.84, 0.07], [1.02, 0]]);
+    this.swell(drive, "bandpass", 2600 * pitch, 0.5, [[0, 0.1], [0.1, 0.2], [0.34, 0.17], [0.5, 0.08], [0.65, 0.03], [0.9, 0]]);
+  }
+
+  /** Working the pump: pulled back, then pushed forward, each a rattling slide into a clack; forward locks up harder. */
+  private pump(gain: number, pan: number, player: PlayerId, weapon: WeaponId) {
+    if (gain <= 0.01) return;
+    const seconds = weaponById(weapon).loadTicks * TICK_DT;
+    const back = PUMP_BACK * seconds;
+    const forward = PUMP_FORWARD * seconds;
+    const dest = this.ctx!.createGain();
+    dest.connect(this.out(gain * 2.1, pan));
+    this.pumps.set(player, dest);
+    const slide = (clack: number, seconds: number, pitch: number) => {
+      const t = clack - seconds;
+      const rattle = [0, 0.2, 0.35, 0.55, 0.7, 0.9, 1].map((k, i) => [seconds * k, (i % 2 ? 0.75 : 0.35) * k + 0.05] as const);
+      this.swell(dest, "bandpass", 2300 * pitch, 0.7, rattle, t);
+    };
+    const clack = (at: number, pitch: number, loud: number) => {
+      this.noiseBurst(dest, "bandpass", 2600 * pitch, 1500 * pitch, 0.09, 1.2 * loud, 0.8, at);
+      this.noiseBurst(dest, "bandpass", 520 * pitch, 380 * pitch, 0.08, 1.3 * loud, 1.5, at);
+      this.noiseBurst(dest, "bandpass", 3900 * pitch, 3700 * pitch, 0.14, 0.8 * loud, 14, at + 0.005);
+    };
+    slide(back, 0.09, 0.9);
+    clack(back, 0.9, 0.85);
+    slide(forward, 0.16, 1.05);
+    clack(forward, 1.12, 0.8);
+    clack(forward + 0.045, 0.95, 1);
+  }
+
+  /** Stops a player's pump sound: they put the gun away, or died. */
+  private stopPump(player: PlayerId) {
+    this.pumps.get(player)?.gain.setTargetAtTime(0, this.ctx!.currentTime, 0.01);
+    this.pumps.delete(player);
   }
 
   /** Rocket launcher: a hollow thunk and a rushing whoosh. */

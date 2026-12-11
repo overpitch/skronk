@@ -1,9 +1,60 @@
 /**
  * Moving parts of the gun models that aren't the sim's business: the chaingun's hanging
  * belt swinging as the gun moves (`BeltSway`), and spent cases and belt links thrown
- * out of its ejection port as it fires (`Ejecta`). Looks only.
+ * out of its ejection port as it fires (`Ejecta`), and the shotgun's pump and hammers
+ * (`poseAction`). Looks only.
  */
 import * as THREE from "three";
+
+/**
+ * The shotgun's pump: when it's all the way back and all the way forward again, as shares of the
+ * time loading takes. The sound clacks at the same moments.
+ */
+export const PUMP_BACK = 0.17;
+export const PUMP_FORWARD = 0.72;
+/** How far the pump slides, in the gun's own units, and how far a hammer falls (radians). */
+const PUMP_TRAVEL = 3.8;
+const HAMMER_FALL = 1.0;
+
+/** How far back the pump is (0 forward, 1 back) at `t` (0..1) through loading. */
+export function pumpSlide(t: number): number {
+  const ease = (a: number, b: number) => {
+    const k = Math.max(0, Math.min(1, (t - a) / (b - a)));
+    return k * k * (3 - 2 * k);
+  };
+  return ease(0.03, PUMP_BACK) - ease(PUMP_FORWARD - 0.24, PUMP_FORWARD);
+}
+
+interface ActionParts {
+  pump: THREE.Object3D | null;
+  pumpX: number;
+  hammers: THREE.Object3D[];
+}
+const actions = new WeakMap<THREE.Object3D, ActionParts>();
+
+/**
+ * Sets a placed gun's pump (0 forward, 1 back) and hammers: one is cocked for each round
+ * ready (the right barrel fires first). Guns without them are left alone. Returns how far
+ * the pump has moved back, in the gun's units.
+ */
+export function poseAction(gun: THREE.Object3D, slide: number, loaded: number): number {
+  let a = actions.get(gun);
+  if (!a) {
+    a = { pump: null, pumpX: 0, hammers: [] };
+    gun.traverse((o) => {
+      if (o.name.endsWith("_pump")) a!.pump = o;
+      const h = /_hammer(\d)$/.exec(o.name);
+      if (h) a!.hammers[Number(h[1])] = o;
+    });
+    a.pumpX = a.pump?.position.x ?? 0;
+    actions.set(gun, a);
+  }
+  if (!a.pump) return 0;
+  a.pump.position.x = a.pumpX - slide * PUMP_TRAVEL;
+  // Part frames are glTF's (Y up): falling forward is a turn about -Z.
+  a.hammers.forEach((h, i) => (h.rotation.z = loaded > i ? 0 : -HAMMER_FALL));
+  return slide * PUMP_TRAVEL;
+}
 
 /** Map units a second squared. */
 const GRAVITY = 800;

@@ -625,6 +625,7 @@ export class World {
     const trigger = triggerTick(p, cmd);
     p.firing = cmd.fire;
     if (p.weapon !== was) this.events.push({ type: "weaponSwitch", player: p.id, weapon: WEAPONS[p.weapon].id });
+    if (trigger.loadStarted) this.events.push({ type: "load", player: p.id, weapon: WEAPONS[p.weapon].id });
     if (trigger.dry) this.events.push({ type: "dryFire", player: p.id });
     if (!trigger.fired) return;
     p.protectedUntil = 0; // shooting gives up spawn protection

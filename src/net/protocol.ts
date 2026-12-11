@@ -33,6 +33,9 @@ export interface PlayerSnap {
   weapon: number;
   weapons: number;
   ammo: number[];
+  /** Rounds in the shotgun's barrels, and ticks of loading to go. */
+  loaded: number;
+  loading: number;
   firing: boolean;
   /** Chaingun spin, 0..1. */
   spin: number;

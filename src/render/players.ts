@@ -14,7 +14,7 @@
  */
 import * as THREE from "three";
 import { cloneGun, type GunSet } from "./gunModels";
-import { beltSwayFor, Ejecta } from "./gunMotion";
+import { beltSwayFor, Ejecta, poseAction, pumpSlide } from "./gunMotion";
 import { brighten } from "./glow";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { RIGS, loadRig, reach, rotateBoneWorld, type RigAsset, type RigDef } from "./rigs";
@@ -95,6 +95,8 @@ interface Body {
   stance: number;
   air: number;
   recoil: number;
+  /** Loading the gun (the shotgun's pump): seconds in and how long it takes, or null. */
+  load: { t: number; seconds: number } | null;
   /** Seconds since fragged, or -1 while alive. */
   deadFor: number;
   /** Clock for the spawn protection shimmer. */
@@ -206,12 +208,15 @@ export class PlayerModels {
 
   private fitGuns(b: Body) {
     if (!this.gunSet) return;
+    const layer = b.root.userData.layer as number | undefined;
     for (const [id, g] of b.guns) {
       const gun = this.gunSet.get(id);
       if (!gun) continue;
       const copy = cloneGun(gun, this.castShadows);
       copy.scale.setScalar(BODY_GUN_SCALE);
       copy.position.copy(BODY_GRIP);
+      // The models can arrive after the body was put on its layer (your own is only seen through portals).
+      if (layer !== undefined) copy.traverse((o) => o.layers.set(layer));
       g.clear();
       g.add(copy);
       g.userData.support = gun.support.clone().multiplyScalar(BODY_GUN_SCALE).add(BODY_GRIP).add(SUPPORT_WRIST);
@@ -300,8 +305,15 @@ export class PlayerModels {
     beltSwayFor(gun)?.shake(2);
   }
 
+  /** They began loading their gun, over `seconds`: the pump slides, and the left hand with it. */
+  startLoad(id: PlayerId, seconds: number) {
+    const b = this.bodies.get(id);
+    if (b) b.load = { t: 0, seconds };
+  }
+
   update(dt: number) {
     for (const b of this.bodies.values()) {
+      if (b.load && ((b.load.t += dt) >= b.load.seconds || !b.state.alive)) b.load = null;
       this.animate(b, dt);
       // A hanging belt swings with the body's movement (placed as of the last frame drawn).
       const gun = b.root.visible ? this.heldGun(b) : null;
@@ -564,6 +576,7 @@ export class PlayerModels {
       stance: 0,
       air: 0,
       recoil: 0,
+      load: null,
       deadFor: -1,
       shimmer: 0,
       rig: null,
@@ -819,6 +832,8 @@ export class PlayerModels {
     const across = arm * arm * 0.94 - (support.y - shoulder.y) ** 2 - (support.z - shoulder.z) ** 2;
     this.tmpTarget.copy(support);
     this.tmpTarget.x = Math.min(support.x, shoulder.x + Math.sqrt(Math.max(0, across)));
+    const gun = held?.children[0];
+    if (gun) this.tmpTarget.x -= poseAction(gun, b.load ? pumpSlide(b.load.t / b.load.seconds) : 0, 2) * BODY_GUN_SCALE;
     reach(upper, lower, hand, b.gun.localToWorld(this.tmpTarget), pole);
   }
 

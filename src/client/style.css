@@ -54,7 +54,9 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  /* Too tall for the window: start at the top and scroll, rather than lose both ends. */
+  justify-content: safe center;
+  overflow-y: auto;
   background: rgba(8, 10, 14, 0.72);
   cursor: pointer;
   pointer-events: none;
@@ -388,6 +390,48 @@ body {
 #hud .ammo .value {
   margin-right: 0;
 }
+/* The shotgun's barrels: a shell standing for each, red and brass when loaded, an outline when spent. */
+#hud-rounds {
+  display: inline-flex;
+  gap: 6px;
+  margin: 0 14px 0 4px;
+  vertical-align: -3px;
+}
+#hud-rounds.hidden,
+#load-msg.hidden {
+  display: none;
+}
+#hud-rounds i {
+  box-sizing: border-box;
+  width: 16px;
+  height: 36px;
+  border: 2px solid #ffd98a;
+  border-radius: 4px 4px 2px 2px;
+  background: linear-gradient(#d8342a 0 70%, #e0b04a 70% 100%);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+#hud-rounds i.spent {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: rgba(0, 0, 0, 0.35);
+}
+#hud-rounds.loading i {
+  opacity: 0.6;
+}
+#load-msg {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: calc(50% + 60px);
+  text-align: center;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffb36b;
+  text-shadow: 0 2px 4px #000;
+  pointer-events: none;
+}
+
 /* Weapons held, by slot: the one in hand lit up, ones you haven't got faint. */
 #weapon-bar {
   position: fixed;
@@ -564,6 +608,12 @@ body {
 }
 #tuning.hidden {
   display: none;
+}
+/* The menu keeps clear of the panel: centred in the space left of it. */
+@media (min-width: 800px) {
+  body:has(#tuning:not(.hidden)) #overlay {
+    padding: 0 394px 0 12px;
+  }
 }
 #tuning .tuning-head {
   display: flex;

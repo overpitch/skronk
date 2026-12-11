@@ -3,7 +3,7 @@ import { set, vec3 } from "../src/math/vec3";
 import { applySnapshot, captureSnapshot } from "../src/net/snapshot";
 import { emptyCommand, type PlayerCommand } from "../src/sim/command";
 import type { SimEvent } from "../src/sim/events";
-import { EYE_HEIGHT } from "../src/sim/movement";
+import { EYE_HEIGHT, PLAYER_MAXS } from "../src/sim/movement";
 import {
   cycleWeapon,
   falloffShare,
@@ -146,6 +146,58 @@ describe("fists", () => {
     run(world, 1, { 1: { fire: true, pitch: -Math.PI / 2 + 0.01 } });
     expect(a.velocity.z).toBeGreaterThan(300);
     expect(a.health).toBe(100);
+  });
+});
+
+describe("loading the shotgun", () => {
+  const spec = weaponById("shotgun");
+  const shots = (events: SimEvent[]) => events.filter((e) => e.type === "fire").length;
+
+  it("fires its two barrels, then only clicks until it's loaded", () => {
+    const { world, a } = duel(2000);
+    arm(a, SHOTGUN, 10);
+    expect(a.loaded).toBe(2);
+    const events = run(world, spec.fireTicks * 4, { 1: { fire: true } });
+    expect(shots(events)).toBe(2);
+    expect(events.some((e) => e.type === "dryFire")).toBe(true);
+    expect(events.some((e) => e.type === "load")).toBe(false); // never by itself
+    expect(a.weapon).toBe(SHOTGUN);
+    expect(a.loaded).toBe(0);
+    expect(a.ammo[SHOTGUN]).toBe(8);
+
+    expect(run(world, 1, { 1: { load: true } })).toContainEqual({ type: "load", player: 1, weapon: "shotgun" });
+    // Nothing fires while it's being loaded.
+    expect(shots(run(world, spec.loadTicks - 1, { 1: { fire: true } }))).toBe(0);
+    const after = run(world, 2, { 1: { fire: true } });
+    expect(shots(after)).toBe(1);
+    expect(a.loaded).toBe(1);
+  });
+
+  it("can be topped up after one shot, right away, and not when full", () => {
+    const { world, a } = duel(2000);
+    arm(a, SHOTGUN, 10);
+    expect(run(world, 1, { 1: { load: true } }).some((e) => e.type === "load")).toBe(false);
+    run(world, 1, { 1: { fire: true } });
+    expect(a.loaded).toBe(1);
+    expect(run(world, 1, { 1: { load: true } }).some((e) => e.type === "load")).toBe(true);
+    // Asking again part-way doesn't start over.
+    expect(run(world, spec.loadTicks, { 1: { load: true } }).some((e) => e.type === "load")).toBe(false);
+    expect(a.loaded).toBe(2);
+    expect(a.ammo[SHOTGUN]).toBe(9); // loading costs nothing
+  });
+
+  it("loads only what there is, and switching away stops it", () => {
+    const { world, a } = duel(2000);
+    arm(a, SHOTGUN, 3);
+    run(world, spec.fireTicks * 2, { 1: { fire: true } });
+    expect(a.loaded).toBe(0);
+    run(world, 1, { 1: { load: true } });
+    run(world, 1, { 1: { weapon: MACHINE_GUN + 1 } });
+    run(world, spec.loadTicks * 2);
+    expect(a.loaded).toBe(0);
+    run(world, SWITCH_TICKS + 1, { 1: { weapon: SHOTGUN + 1 } });
+    run(world, spec.loadTicks + 1, { 1: { load: true } });
+    expect(a.loaded).toBe(1);
   });
 });
 
@@ -440,6 +492,33 @@ describe("grenade launcher", () => {
     expect(blast).toBeGreaterThanOrEqual(0);
     expect(b.health).toBeLessThan(100);
     expect(hitsOn(events, 2).some((e) => e.type === "hit" && e.damage === spec.damage)).toBe(true);
+  });
+
+  it("kills anyone right beside it, whoever threw it, and only hurts further off", () => {
+    const beside = (away: number, own: boolean) => {
+      const { world, a, b } = duel(2000);
+      arm(a, GRENADES);
+      run(world, 1, { 1: { fire: true } });
+      run(world, spec.fuseTicks - 3);
+      const victim = own ? a : b;
+      place(victim, 0, 0);
+      victim.health = 100;
+      victim.armor = 0;
+      victim.protectedUntil = 0;
+      const grenade = world.projectiles[0];
+      grenade.velocity = { x: 0, y: 0, z: 0 };
+      // Beside them, `away` from the side of their body.
+      grenade.origin = { x: victim.origin.x, y: victim.origin.y + PLAYER_MAXS.y + away, z: victim.origin.z };
+      const events = run(world, 5);
+      expect(events.some((e) => e.type === "explosion")).toBe(true);
+      return victim;
+    };
+    for (const own of [false, true]) {
+      expect(beside(50, own).alive).toBe(false);
+      const further = beside(110, own);
+      expect(further.alive).toBe(true);
+      expect(further.health).toBeLessThan(60);
+    }
   });
 
   it("has bots aim an arc that lands where they mean", () => {

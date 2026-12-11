@@ -31,7 +31,7 @@ import { segmentIntoPortal, throughPortalPoint, type Portal } from "../sim/porta
 import { emptyCommand, type PlayerCommand } from "../sim/command";
 import { EYE_HEIGHT, MOVE, PLAYER_MAXS, PLAYER_MINS } from "../sim/movement";
 import { TICK_DT, TICK_RATE } from "../sim/tick";
-import { WEAPONS } from "../sim/weapons";
+import { canLoad, WEAPONS } from "../sim/weapons";
 import type { Hittable, PlayerId, PlayerState, World } from "../sim/world";
 import type { NavGraph } from "./nav";
 import { Navigator, type Steer } from "./navigator";
@@ -267,6 +267,8 @@ export class Bot {
     this.readyWeapon(world, me, fighting ? range : ROAM_DISTANCE);
     if (this.wantWeapon >= 0 && this.wantWeapon !== me.weapon) cmd.weapon = this.wantWeapon + 1;
     const spec = WEAPONS[me.weapon];
+    // The shotgun: both barrels in a fight, load when they're empty; top it up once nobody's about.
+    cmd.load = canLoad(me) && (me.loaded === 0 || !fighting);
     this.dodging = false;
 
     if (target && fighting) {
@@ -327,7 +329,7 @@ export class Bot {
       this.linedUp = lined && me.fireCooldown === 0 ? this.linedUp + 1 : 0;
       // Not every moment: lower skill lets go of the trigger to re-aim. A slow, heavy shot is held a moment first.
       const triggerOn = (world.tick + this.id * 17) % FIRE_CYCLE_TICKS < FIRE_CYCLE_TICKS * this.skill.fireShare;
-      const settled = spec.fireTicks < SLOW_SHOT_TICKS || this.linedUp >= this.skill.settleTicks;
+      const settled = (spec.fireTicks < SLOW_SHOT_TICKS && spec.magazine === 0) || this.linedUp >= this.skill.settleTicks;
       cmd.fire = since >= this.skill.reactionTicks && lined && triggerOn && settled;
     } else if (this.job) {
       // Placing portals: walk to each spot, stop, aim, fire; then on through them.

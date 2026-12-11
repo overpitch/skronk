@@ -30,6 +30,8 @@ export interface PredictedTick {
   teleported: boolean;
   /** The newest command fired the gun. */
   fired: boolean;
+  /** The newest command began loading the gun. */
+  loadStarted: boolean;
   /** The weapon in hand after it (the one that fired, if it did). */
   weapon: WeaponId;
 }
@@ -73,7 +75,7 @@ export class Predictor {
     if (!server.alive || this.pending.length === 0 || world.match.phase !== "playing") {
       this.state = null;
       set(this.offset, 0, 0, 0);
-      return { teleported: false, fired: false, weapon: WEAPONS[server.weapon].id };
+      return { teleported: false, fired: false, loadStarted: false, weapon: WEAPONS[server.weapon].id };
     }
 
     const newest = this.pending[this.pending.length - 1];
@@ -112,13 +114,14 @@ export class Predictor {
     me.onGround = s.onGround;
     me.yaw = s.yaw;
     me.pitch = s.pitch;
+    me.loaded = s.loaded;
   }
 
   /** One tick: move like the server does, and keep the gun's timing like the server does. */
   private step(world: World, s: PlayerState, cmd: PlayerCommand): PredictedTick {
     copy(s.prevOrigin, s.origin);
     const teleported = world.movePlayer(s, cmd);
-    const { fired } = triggerTick(s, cmd);
-    return { teleported, fired, weapon: WEAPONS[s.weapon].id };
+    const { fired, loadStarted } = triggerTick(s, cmd);
+    return { teleported, fired, loadStarted, weapon: WEAPONS[s.weapon].id };
   }
 }

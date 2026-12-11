@@ -54,7 +54,7 @@ export function createPickups(markers: PickupMarker[]): PickupState[] {
   });
 }
 
-export interface Vitals extends Pick<Armed, "weapons" | "ammo"> {
+export interface Vitals extends Pick<Armed, "weapons" | "ammo" | "loaded"> {
   health: number;
   armor: number;
 }
@@ -94,5 +94,7 @@ export function applyPickup(p: Vitals, pickup: PickupState): { taken: boolean; n
   if (had && p.ammo[w] >= WEAPONS[w].maxAmmo) return no;
   p.weapons |= 1 << w;
   p.ammo[w] = Math.min(WEAPONS[w].maxAmmo, p.ammo[w] + pickup.amount);
+  // A gun with a magazine comes loaded; more rounds for one you hold still need loading.
+  if (!had && WEAPONS[w].magazine > 0) p.loaded = Math.min(WEAPONS[w].magazine, p.ammo[w]);
   return { taken: true, newWeapon: had ? -1 : w };
 }

@@ -12,6 +12,8 @@ export type SimEvent =
   /** A trigger pull that went off. `projectile` is the id of what it launched, or -1 (melee, hitscan). */
   | { type: "fire"; player: PlayerId; weapon: WeaponId; projectile: number; origin: Vec3; dir: Vec3 }
   | { type: "dryFire"; player: PlayerId }
+  /** Someone began loading (the shotgun's pump); it takes the weapon's loadTicks. */
+  | { type: "load"; player: PlayerId; weapon: WeaponId }
   /** A different weapon came up in someone's hands. */
   | { type: "weaponSwitch"; player: PlayerId; weapon: WeaponId }
   /** An instant shot's path (railgun), from the eye, in pieces where it went through portals. */

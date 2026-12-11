@@ -46,6 +46,7 @@ CERAMIC = mat("ceramic", (0.2, 0.205, 0.21), 0.0, 0.35)
 NAVY = mat("navy", (0.014, 0.022, 0.038), 0.8, 0.36)
 TEAL = mat("teal", (0.006, 0.032, 0.034), 0.8, 0.36)
 DARKWOOD = mat("darkwood", (0.04, 0.0145, 0.006), 0.0, 0.36)
+SHELLBRASS = mat("shellbrass", (0.42, 0.27, 0.08), 0.6, 0.6)  # duller than BRASS: flat heads facing the light would flare
 SHELLRED = mat("shelldeep", (0.2, 0.011, 0.009), 0.0, 0.45)
 BLUED = mat("blued", (0.025, 0.03, 0.045), 0.9, 0.25)
 HAZARD = mat("hazard", (0.55, 0.38, 0.02), 0.1, 0.5)
@@ -147,6 +148,8 @@ class Gun:
         self.belt = []
         # Parts moved here (`to_stock`) become `<id>_stock`, which your own view leaves out.
         self.stock = []
+        # Parts that move on their own (`to_part`): name -> [pivot, parts], made into `<id>_<name>`.
+        self.moving = {}
 
     def _add(self, me, m, loc, rot, scale, spin):
         o = new_obj("p", me)
@@ -165,6 +168,11 @@ class Gun:
     def to_stock(self, o):
         self.parts.remove(o)
         self.stock.append(o)
+
+    def to_part(self, o, name, pivot=(0, 0, 0)):
+        """Puts `o` in the moving part `name`, which the game slides or turns about `pivot`."""
+        self.parts.remove(o)
+        self.moving.setdefault(name, [pivot, []])[1].append(o)
 
     def belt_segment(self, pivot):
         """Parts added from now on hang from `pivot`, below the previous segment (`belt_end` stops)."""
@@ -354,6 +362,8 @@ class Gun:
             join(self.spin, f"{self.id}_spinner", self.spin_at)
         if self.stock:
             join(self.stock, f"{self.id}_stock", None)
+        for name, (pivot, objs) in self.moving.items():
+            join(objs, f"{self.id}_{name}", pivot)
         # Belt segments, each hung from the one before (the game swings them about their pivots).
         parent, at = self.root, Vector((0, 0, 0))
         for i, (pivot, objs, _) in enumerate(self.belt):
@@ -449,24 +459,30 @@ def shotgun():
     g.profile([(-2.3, 4.75, 0.2), (-2.75, 4.2, 0.7), (-2.98, 3.3, 0.4), (-2.98, 1.5, 0.5), (-2.6, 0.5, 0.4), (-2.2, 0.5, 0), (-2.2, 4.4, 0)], 1.5, STEEL)
     g.cyl(-3.06, -2.9, 0.3, GUNMETAL, z=2.1, seg=12)
     # Twin hammers, cocked, and the lever that breaks it open.
-    for s in (1, -1):
-        g.profile([(-0.2, 4.4, 0.2), (-0.1, 5.5, 0.4), (-1.5, 6.3, 0.2), (-2.4, 6.3, 0.25), (-2.2, 5.85, 0.2), (-1.5, 5.5, 0.5), (-1.5, 4.4, 0.2)], 0.75, STEEL, y=s * 1.45)
+    # Each turns about its foot: down when its barrel has been fired (the right one goes first).
+    for i, s in enumerate((1, -1)):
+        h = g.profile([(-0.2, 4.4, 0.2), (-0.1, 5.5, 0.4), (-1.5, 6.3, 0.2), (-2.4, 6.3, 0.25), (-2.2, 5.85, 0.2), (-1.5, 5.5, 0.5), (-1.5, 4.4, 0.2)], 0.75, STEEL, y=s * 1.45)
+        g.to_part(h, f"hammer{i}", (-0.9, s * 1.45, 4.6))
         g.disc(0.75, s * 1.45, 4.8, 0.5, 0.5, GUNMETAL, seg=16)  # firing-pin housings
     g.profile([(-2.2, 4.6, 0.2), (2.4, 4.7, 0.2), (2.4, 5.1, 0.2), (-2.0, 5.15, 0.3)], 0.8, GUNMETAL)
     # Spare shells in a carrier on the left, the side you see.
     g.box(-0.4, 6.1, 0.35, 0.6, 2.4, RUBBER, y=2.75)
     for k in range(4):
         x = 0.4 + k * 1.6
-        for z0, z1, r, m in ((-0.5, 2.5, 0.66, SHELLRED), (2.4, 3.15, 0.7, BRASS), (3.1, 3.25, 0.78, BRASS)):
+        for z0, z1, r, m in ((-0.5, 2.5, 0.66, SHELLRED), (2.4, 3.15, 0.7, SHELLBRASS), (3.1, 3.25, 0.78, SHELLBRASS)):
             g.disc(x, 3.4, (z0 + z1) / 2, r, z1 - z0, m, seg=18)
     g.box(-0.4, 6.1, 1.55, 0.7, 1.4, RUBBER, y=3.35)
-    # Forend: a fat ribbed handful of walnut, with iron at both ends.
-    ribs = [(9.2, 2.0), (9.5, 2.45)]
-    for k in range(6):
-        x = 9.9 + k * 1.2
+    # The pump: a fat ribbed handful of walnut with iron at both ends, sliding on a rod under the barrels.
+    ribs = [(11.0, 2.0), (11.3, 2.45)]
+    for k in range(5):
+        x = 11.7 + k * 1.15
         ribs += [(x, 2.45), (x + 0.15, 2.2), (x + 0.45, 2.2), (x + 0.6, 2.45)]
-    g.lathe(ribs + [(17.3, 2.4), (17.8, 1.9)], DARKWOOD, z=2.1, seg=36).scale = (1, 1.24, 0.78)
-    g.lathe([(6.6, 2.0), (6.8, 2.3), (9.0, 2.3), (9.2, 2.1)], GUNMETAL, z=2.1, seg=32).scale = (1, 1.24, 0.75)
+    for pts, m in ((ribs + [(17.3, 2.4), (17.5, 2.0)], DARKWOOD), ([(10.5, 2.1), (10.6, 2.35), (11.1, 2.35), (11.2, 2.1)], STEEL), ([(17.4, 2.1), (17.5, 2.3), (17.9, 2.3), (18.0, 2.0)], STEEL)):
+        part = g.lathe(pts, m, z=2.1, seg=36)
+        part.scale = (1, 1.24, 0.78)
+        g.to_part(part, "pump")
+    g.cyl(6.0, 19.0, 0.62, STEEL, z=1.0, seg=20)
+    g.lathe([(18.3, 0.7), (18.4, 1.0), (19.6, 1.0), (19.9, 0.7)], GUNMETAL, z=1.0, seg=24)
     # Pistol grip, double triggers in a big guard.
     g.profile([(-2.3, 1.2, 0.2), (1.2, 1.2, 0.2), (0.8, -0.6, 0.6), (0.35, -1.6, 0.7), (0.5, -2.7, 0.6), (0.2, -4.4, 0.6), (-2.9, -4.7, 0.7), (-2.5, -2.0, 0.9), (-2.3, -0.2, 0.8)], 1.9, DARKWOOD)
     g.profile([(-3.0, -4.3, 0.2), (0.3, -4.0, 0.2), (0.25, -4.7, 0.3), (-3.1, -5.0, 0.3)], 2.0, GUNMETAL)
@@ -474,7 +490,7 @@ def shotgun():
     for x in (2.1, 3.2):
         g.profile([(x, 0.8), (x + 0.4, 0.8), (x + 0.3, 0.0), (x + 0.5, -0.55), (x + 0.2, -0.6), (x - 0.05, 0.0)], 0.32, STEEL, radius=0.1)
     g.mark("grip", -0.9, 0, -1.6)
-    g.mark("support", 13.4, 0, 0.6)
+    g.mark("support", 14.4, 0, 0.6)
     # The stock: thick walnut with a rubber pad (left out of your own view).
     for part in (
         g.profile([(-2.2, 4.0, 0.4), (-5.0, 3.5, 1.5), (-14.2, 3.3, 0.5), (-14.5, -2.8, 0.5), (-6.0, 0.6, 2.0), (-2.2, 1.0, 0.4)], 2.3, DARKWOOD),

@@ -1,5 +1,6 @@
 import { MACHINE_GUN } from "../src/sim/weapons";
 import { describe, expect, it } from "vitest";
+import { weaponIndex } from "../src/sim/weapons";
 import { set, vec3 } from "../src/math/vec3";
 import { Bot, botSkill } from "../src/bots/bot";
 import { choosePickup } from "../src/bots/wants";
@@ -116,6 +117,26 @@ describe("fighting bots", () => {
     }
     return events;
   };
+
+  it("keeps its shotgun loaded: both barrels, then the pump, and tops it up when nobody's about", () => {
+    const { world, bot, b, t } = duel([-100, 0, FLOOR], 0, [80, 0, FLOOR], 0.9);
+    world.undying.add(3);
+    const SHOTGUN = weaponIndex("shotgun");
+    b.weapons = (1 << SHOTGUN) | 1;
+    b.weapon = SHOTGUN;
+    b.ammo[SHOTGUN] = 30;
+    const events = run(world, bot, 6 * 60);
+    const order = events.flatMap((e) => (e.type === "fire" && e.player === 2 ? ["fire"] : e.type === "load" ? ["load"] : []));
+    expect(order.filter((o) => o === "fire").length).toBeGreaterThanOrEqual(4);
+    expect(order.join(" ")).toContain("fire fire load fire");
+    // Alone, with one barrel spent.
+    world.removePlayer(3);
+    expect(t.id).toBe(3);
+    b.loaded = 1;
+    b.loading = 0;
+    for (let i = 0; i < 5 * 60; i++) world.step(new Map([[2, bot.command(world)]]));
+    expect(b.loaded).toBe(2);
+  });
 
   it("spots an enemy in front, waits its reaction time, then shoots it down", () => {
     const { world, bot, t } = duel([-300, -300, FLOOR], Math.PI / 4, [200, 200, FLOOR]);
