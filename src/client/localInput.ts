@@ -299,7 +299,8 @@ export class LocalInput {
       pitch: this.pitch,
       jump: k("Space") === 1 || this.pad.jump,
       sprint: k("ShiftLeft", "ShiftRight") === 1 || this.pad.sprint,
-      fire: (this.mouseButtons & 1) !== 0 || this.pad.fire,
+      // F as well as the left button: easier on a trackpad.
+      fire: (this.mouseButtons & 1) !== 0 || k("KeyF") === 1 || this.pad.fire,
       // E as well as right click: two-finger clicks are awkward on a trackpad mid-fight.
       portal: this.takePortalPress() || this.pad.portal,
       load: this.takeLoadPress(),

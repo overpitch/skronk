@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { brighten, brightenGlowParts } from "./glow";
 import { SWITCH_TICKS, type WeaponId } from "../sim/weapons";
 import { TICK_DT } from "../sim/tick";
-import { cloneGun, spinGun, type GunSet } from "./gunModels";
+import { cloneGun, cloneModel, spinGun, type GunSet } from "./gunModels";
 import { beltSwayFor, Ejecta, poseAction, PUMP_BACK, PUMP_FORWARD, pumpSlide } from "./gunMotion";
 
 const REST = new THREE.Vector3(4.4, -4.2, -13.5);
@@ -22,6 +22,14 @@ const SWAP_DROP = 9;
 /** Where loading brings the gun, from its rest, and how it's turned: so you see the pump work. */
 const LOAD_MOVE = new THREE.Vector3(0.8, 1.3, -3.5);
 const LOAD_TURN = new THREE.Euler(0.1, 1.0, -0.5);
+/** The right fist's guard (camera space; the left mirrors it, a little lower and nearer), and where a punch lands. */
+const FIST_SCALE = 1.1;
+const GUARD = { at: new THREE.Vector3(4.7, -3.8, -12.5), pitch: 0.4, yaw: 0.24, roll: -0.15 };
+const PUNCH = { at: new THREE.Vector3(0.6, -1.7, -18), pitch: 0.2, yaw: 0.3, roll: 0.05 };
+/** A punch: seconds out, held, and back to the guard. */
+const PUNCH_OUT = 0.07;
+const PUNCH_HOLD = 0.04;
+const PUNCH_BACK = 0.24;
 const SWAP_SECONDS = SWITCH_TICKS * TICK_DT;
 /**
  * Where the hand holds a gun model, in the holder's space, and how big the model is drawn. Guns are
@@ -44,8 +52,10 @@ interface Model {
   /** How hard a shot kicks it back and up. */
   kickBack: number;
   kickPitch: number;
-  /** Fists: the right one jabs forward. */
+  /** Fists: the right one jabs forward (the built stand-ins). */
   fist?: THREE.Object3D;
+  /** Fists: the modelled pair, right then left, punching in turn. */
+  arms?: THREE.Group[];
   /** The gun model (once loaded), in the gun's own frame. */
   gun?: THREE.Object3D;
 }
@@ -64,6 +74,9 @@ export class ViewModel {
   /** 1 while the weapon is out of view (swapping), easing to 0 as it comes up. */
   private swap = 0;
   private jab = 0;
+  /** Which arm is punching (0 right, 1 left) and for how long it has been; the next punch is the other's. */
+  private punch = { arm: 1, t: Infinity };
+  private clock = 0;
   /** Loading (the shotgun's pump): seconds in and how long it takes, or null. */
   private load: { t: number; seconds: number } | null = null;
   /** Spent cases and links, in view space. */
@@ -269,6 +282,53 @@ export class ViewModel {
     }
   }
 
+  /** Swaps the built fists for the modelled bare fist, and its mirror image on the left. */
+  useFist(fist: THREE.Object3D) {
+    const m = this.models.get("fists")!;
+    // The holder is set back and scaled for guns; undo that, so arms are placed in camera space.
+    m.group.clear();
+    m.group.scale.setScalar(1 / 0.8);
+    m.group.position.copy(REST).multiplyScalar(-1 / 0.8);
+    m.arms = [1, -1].map((side) => {
+      const copy = cloneModel(fist);
+      const place = new THREE.Group();
+      place.quaternion.copy(TO_VIEW);
+      place.scale.set(FIST_SCALE, FIST_SCALE * 1.12 * side, FIST_SCALE * 1.12);
+      place.add(copy);
+      const arm = new THREE.Group();
+      arm.rotation.order = "YXZ";
+      arm.add(place);
+      m.group.add(arm);
+      return arm;
+    });
+  }
+
+  private poseArms(arms: THREE.Group[], dt: number) {
+    this.clock += dt;
+    const p = this.punch;
+    p.t += dt;
+    const smooth = (k: number) => k * k * (3 - 2 * k);
+    // Out fast and slowing into the hit, held, then drawn back.
+    const out =
+      p.t < PUNCH_OUT
+        ? 1 - (1 - p.t / PUNCH_OUT) ** 2
+        : 1 - smooth(Math.max(0, Math.min(1, (p.t - PUNCH_OUT - PUNCH_HOLD) / PUNCH_BACK)));
+    arms.forEach((arm, i) => {
+      const side = i === 0 ? 1 : -1;
+      const k = p.arm === i ? out : 0;
+      // The other shoulder pulls back as one goes forward; both breathe in the guard.
+      const other = p.arm === i ? 0 : out;
+      const sway = Math.sin(this.clock * 1.7 + i * 1.1);
+      const mix = (a: number, b: number) => a + (b - a) * k;
+      arm.position.set(
+        side * (mix(GUARD.at.x, PUNCH.at.x) + other * 0.5 + (i === 1 ? 0.2 * (1 - k) : 0)),
+        mix(GUARD.at.y, PUNCH.at.y) + sway * 0.09 * (1 - k) - other * 0.5 - (i === 1 ? 0.35 * (1 - k) : 0),
+        mix(GUARD.at.z, PUNCH.at.z) + other * 1.4 + (i === 1 ? 0.8 * (1 - k) : 0),
+      );
+      arm.rotation.set(mix(GUARD.pitch, PUNCH.pitch) + sway * 0.008, side * mix(GUARD.yaw, PUNCH.yaw), side * mix(GUARD.roll, PUNCH.roll));
+    });
+  }
+
   setAspect(aspect: number) {
     this.camera.aspect = aspect;
     const hfov = (HORIZONTAL_FOV_DEG * Math.PI) / 180;
@@ -283,6 +343,7 @@ export class ViewModel {
     if (weapon !== this.current) this.show(weapon, false);
     if (m.fist) {
       this.jab = 1;
+      this.punch = { arm: 1 - this.punch.arm, t: 0 };
       return;
     }
     this.kick = 1;
@@ -371,8 +432,9 @@ export class ViewModel {
       const sway = m.gun && beltSwayFor(m.gun);
       if (sway && m.gun) sway.update(dt, this.m4.multiplyMatrices(eye.matrixWorld, m.gun.matrixWorld));
     }
-    // The jab: out and back, a little across.
-    if (m.fist) m.fist.position.set(-this.jab * 2.5, this.jab * 0.8, -2 - Math.sin(Math.min(1, this.jab) * Math.PI) * 7);
+    if (m.arms) this.poseArms(m.arms, dt);
+    // The stand-ins' jab: out and back, a little across.
+    else if (m.fist) m.fist.position.set(-this.jab * 2.5, this.jab * 0.8, -2 - Math.sin(Math.min(1, this.jab) * Math.PI) * 7);
   }
 }
 

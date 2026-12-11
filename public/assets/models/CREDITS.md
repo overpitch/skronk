@@ -3,6 +3,7 @@
 Characters and their motions are from Adobe Mixamo (mixamo.com), used under Mixamo's terms (free in games; not to be passed on as stand-alone models). Converted by `tools/blender/character.py`:
 
 - `spectre`, `trooper`, `hazmat`, `sweater`, `jacket`, `tshirt`: players' characters (Mixamo Ch44, Ch15, Ch11, Ch31, Ch41, Ch12).
+- `fist`: the bare fist in your own view, the forearm and hand of Ch12 (`tools/blender/fists.py`).
 - `xbot`, `ybot`: bots (Mixamo X Bot and Y Bot).
 - `zombie`: Horde's shamblers (Mixamo "WorldWar zombie").
 - Each has a `.light.glb` copy (about 30% of the triangles, 512px textures) for Light quality.

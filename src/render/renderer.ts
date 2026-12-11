@@ -3,6 +3,7 @@
  * never writes to them. Scene is Z-up in map units, same as the simulation.
  */
 import * as THREE from "three";
+import { loadFist } from "./fist";
 import { cloneModel, loadGuns, type GunSet } from "./gunModels";
 import type { Vec3 } from "../math/vec3";
 import type { LevelData } from "../level/types";
@@ -473,6 +474,9 @@ export class GameRenderer {
   useCharacters(characterOf: (id: PlayerId) => string | null, assetsRoot: string) {
     this.players.useCharacters(characterOf, assetsRoot);
     this.monsters.useModels(assetsRoot);
+    loadFist(assetsRoot, this.quality.richMaterials)
+      .then((fist) => this.viewModel.useFist(fist))
+      .catch((e) => console.warn("The fists didn't load; keeping the stand-ins.", e));
     // The gun models replace the built stand-ins in your hands, on bodies and on the floor once they're in.
     loadGuns(assetsRoot, this.quality.richMaterials, this.quality.glowBoost)
       .then(({ guns, items }) => {
